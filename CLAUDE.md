@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+Retired as of 2026-12-01; persona curation moves to [PanCode](https://github.com/PanStudio/pancode) memory.
+
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## PanMind
@@ -69,7 +71,7 @@ Manner (orthogonal to stance, added in round 4):
 
 Each dimension is a probability distribution over its states. Not labels, not scalars.
 
-Taxonomy is **not locked**. Research needed before hardening (see `.specs/helios-vision-2026-03-11.md`).
+Taxonomy is **not locked**. Research needed before hardening.
 
 ### Module Flow
 
@@ -113,8 +115,6 @@ All live in `drift.DriftConfig`. Drift runs on the `endorsed` posterior only. Wi
 - Rejection: 10 pseudo-counts toward the declared profile, 3-day cooldown per dimension
 - Probability floor on disk and in priors: 0.005
 - Simulated with hard labels on the default profiles, every turn an approval, checking every turn: strong-tier stationary FP < 1% over 200 turns (under 0.3% by turn 30); a 0.3-mass shift is detected at a median of 26 to 30 turns (80th percentile 38 to 44)
-- Founder corpus, 200 model-labeled sessions (600 turns, 16 approvals, 99 hints, 75 corrections), 100 random session orders: stationary FP 2% for suggestions and 0% for strong proposals (23% for suggestions at 0.7, 98% at s = 15). Against the default developer profile, interaction_agency becomes a suggestion after session 59 and strong after session 122, and communication_register a suggestion after session 139. Without response grading the same corpus proposes agency after session 3, so explicit signals set the pace; the moved-on weight barely matters (0.1 to 0.3 gives sessions 59 to 61)
-- Founder corpus under the current labeling prompt (v3: 349 sessions, 1663 turns, 61 approvals, 71 hinted turns, 286 corrections), 100 random session orders at hint weight 2.5: stationary FP 4% for suggestions and 0% for strong proposals (0% and 0% at weight 1, 14% and 0% at 3). Against the default developer profile, communication_register becomes a suggestion after session 19 (59 at weight 2, never at 1). The session counts in the previous bullet were measured at hint weight 1. The earlier ledgers labeled with the old hint prompt carry about eight times as many hints, many contradictory, and at weight 2.5 their stationary suggestion FP is 74 to 77%, so the hint weight assumes the current prompt's hint precision
 
 ## Design Constraints
 
@@ -123,16 +123,3 @@ All live in `drift.DriftConfig`. Drift runs on the `endorsed` posterior only. Wi
 3. **Zero attribution.** No AI/Claude/Anthropic mentions in code or commits.
 4. **Constitutional layering.** PanMind personalizes above the AI's safety constitution. Never contradicts it.
 5. **Personalization framing.** Public messaging leads with "learn your preferences," not "detect laziness." Drift detection is mechanism, not headline.
-
-## Current Roadmap
-
-Done: hook-based observation, heuristic + Haiku labeling, the nine-dimension taxonomy, Dirichlet/JS drift with suggestion/strong tiers, negotiation and auto-accept, declared-artifact import (CLAUDE.md + active output style), plugin packaging (hooks + skill + MCP bundle), per-model fingerprinting with counter-tendency rendering, ledger key indexing so a Stop hook reads only new rows, declared-dimension gating, and weighted explicit-signal hints. A one-shot replay of the founder's own 60 most recent real sessions surfaced a genuine strong-tier proposal end to end.
-
-Open:
-
-1. Ongoing local dogfooding: run PanMind against the founder's live sessions over time rather than a single replay, watching for false positives and proposal pacing as the ledger grows.
-2. Distribution: Anthropic marketplace submission, PyPI.
-
-## Reference
-
-- `.specs/helios-vision-2026-03-11.md`: full project spec from founder interview
