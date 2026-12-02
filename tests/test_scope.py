@@ -404,3 +404,26 @@ def test_render_deletes_stale_scoped_file_on_scope_error(env: tuple[Path, Path])
     assert not scoped_path.exists()
 
 
+
+
+def test_cli_scope_set_from_plain_terminal_refreshes_claude_code(
+        env: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    from helios_mcp.scope import scope_key
+
+    helios, project = env
+    monkeypatch.delenv("HELIOS_AGENT", raising=False)
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    monkeypatch.delenv("HELIOS_PROJECT", raising=False)
+    rendered = (helios / "rendered"
+                / f"{scope_key('developer', 'claude-code', str(project.resolve()))}.md")
+    runner = CliRunner()
+    base = ["--helios-dir", str(helios), "scope", "set"]
+    r = runner.invoke(main, [*base, "--project", str(project), "--persona", "developer",
+                             "--intent", "plain terminal intent"])
+    assert r.exit_code == 0, r.output
+    assert "plain terminal intent" in rendered.read_text(encoding="utf-8")
+    # A user-level change from inside the project refreshes that project's file.
+    monkeypatch.chdir(project)
+    r = runner.invoke(main, [*base, "--user", "--intent", "user level intent"])
+    assert r.exit_code == 0, r.output
+    assert "user level intent" in rendered.read_text(encoding="utf-8")

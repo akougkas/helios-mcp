@@ -256,6 +256,7 @@ def scope_set_command(agent: str | None, project: Path | None, user: bool,
         PROJECT_CONFIG,
         USER_CONFIG,
         ScopeError,
+        detect_agent,
         find_project,
         write_entry,
     )
@@ -276,10 +277,16 @@ def scope_set_command(agent: str | None, project: Path | None, user: bool,
         path = proj_dir / PROJECT_CONFIG
     try:
         write_entry(path, agent, persona=persona, intent=intent, lock_dir=root)
-        svc = HeliosService(root, agent=agent, project=proj_dir)
-        if user:
-            svc.project = None
-        svc.render(persona)
+        # Refresh the SessionStart files this change reaches. Hooks run as
+        # claude-code, so a plain terminal renders for it; a user-level change
+        # also reaches the project this terminal sits in.
+        who = agent or detect_agent() or "claude-code"
+        targets = [proj_dir] if not user else [None, find_project()]
+        for target in dict.fromkeys(targets):
+            svc = HeliosService(root, agent=who, project=target)
+            if target is None:
+                svc.project = None
+            svc.render(persona)
     except (ScopeError, SecurityError) as e:
         raise click.ClickException(str(e)) from e
     where = f"agents.{agent}" if agent else "top level"
