@@ -30,6 +30,7 @@ so observing turns in one project never rewrites another project's overlay.
 """
 from __future__ import annotations
 
+import math
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -162,6 +163,10 @@ def _distributions(raw: Any, where: str) -> dict[str, BehavioralDistribution]:
         except (TypeError, ValueError) as exc:
             raise ScopeError(
                 f"{where}.dimensions.{dim}: weights must be numbers") from exc
+        bad = [k for k, v in weights.items() if not math.isfinite(v) or v < 0]
+        if bad:
+            raise ScopeError(f"{where}.dimensions.{dim}: weights must be finite "
+                             f"and non-negative: {bad}")
         extra = set(weights) - set(valid)
         if extra:
             raise ScopeError(f"{where}.dimensions.{dim}: unknown states "

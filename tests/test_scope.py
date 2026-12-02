@@ -257,3 +257,11 @@ async def test_mcp_get_scope_and_context(env: tuple[Path, Path],
     ctx_data = ctx[1] if isinstance(ctx, tuple) else ctx.structured_content
     assert ctx_data["persona"] == "writer"
     assert "plain words" in ctx_data["behavioral_context"]
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -1.0])
+def test_non_finite_or_negative_weights_rejected(bad: float) -> None:
+    from helios_mcp.scope import ScopeError, _distributions
+
+    with pytest.raises(ScopeError):
+        _distributions({"narration": {"silent_action": bad}}, "t")
