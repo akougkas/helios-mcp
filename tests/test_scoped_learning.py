@@ -165,3 +165,54 @@ def test_export_and_render_show_scoped_accept(tmp_path: Path) -> None:
     assert a.export_profile(PERSONA)["dimensions"] != before
     assert glob.export_profile(PERSONA)["dimensions"] == before
     assert a.render(PERSONA).read_text() != rendered_before
+
+
+def test_renders_do_not_cross_projects(tmp_path: Path) -> None:
+    import json
+    import subprocess
+    import sys
+
+    hook = (Path(__file__).resolve().parent.parent / "helios-plugin" / "hooks"
+            / "session-start-context.py")
+    work = tmp_path / "work"
+    for name, intent in (("alpha", "alpha intent"), ("beta", "beta intent")):
+        (work / name).mkdir(parents=True)
+        (work / name / ".helios.yaml").write_text(
+            f"version: 1\nintent: {intent}\n")
+    a = HeliosService(tmp_path / "h", agent="claude-code", project=work / "alpha")
+    b = HeliosService(tmp_path / "h", agent="claude-code", project=work / "beta")
+    pa, pb = a.render(PERSONA), b.render(PERSONA)
+    assert pa != pb
+    assert "alpha intent" in pa.read_text() and "beta" not in pa.read_text()
+    glob = tmp_path / "h" / "rendered" / f"{PERSONA}.md"
+    assert "intent" not in glob.read_text().lower().split("\n", 1)[0]
+    assert "alpha intent" not in glob.read_text()
+    assert "beta intent" not in glob.read_text()
+    (tmp_path / "h" / "default_persona").write_text(PERSONA)
+
+    def session(cwd: Path) -> str:
+        env = {"PATH": "", "HOME": str(tmp_path), "HELIOS_DIR": str(tmp_path / "h"),
+               "HELIOS_AGENT": "claude-code"}
+        r = subprocess.run([sys.executable, str(hook)], input=json.dumps(
+            {"cwd": str(cwd)}), capture_output=True, text=True, env=env, timeout=30)
+        assert r.returncode == 0, r.stderr
+        return r.stdout
+
+    out_b = session(work / "beta")
+    assert "beta intent" in out_b and "alpha intent" not in out_b
+    out_a = session(work / "alpha")
+    assert "alpha intent" in out_a and "beta intent" not in out_a
+
+
+def test_malformed_project_file_fails_only_scope_tools(tmp_path: Path) -> None:
+    from helios_mcp.scope import ScopeError
+
+    proj = tmp_path / "work" / "bad"
+    proj.mkdir(parents=True)
+    (proj / ".helios.yaml").write_text("version: 1\nweight: [not, a, number]\n")
+    svc = HeliosService(tmp_path / "h", agent="codex", project=proj)
+    svc.record([_obs(i) for i in range(3)], PERSONA)
+    svc.render(PERSONA)
+    assert _ledger_count(tmp_path, PERSONA) == 3
+    with pytest.raises(ScopeError):
+        svc.scope()

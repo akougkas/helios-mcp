@@ -41,6 +41,21 @@ def _has_scope_file(cwd: str, helios_dir: Path) -> bool:
     return any((d / ".helios.yaml").is_file() for d in (here, *here.parents))
 
 
+def render_key(cwd: str, persona: str) -> str:
+    """The rendered-file name the server writes for this session's scope:
+    ``helios_mcp.scope.scope_key`` over HELIOS_AGENT (else claude-code) and
+    the resolved project path, as ``HeliosService.key`` computes it."""
+    try:
+        from helios_mcp import scope as scopes
+
+        env = os.environ
+        agent = scopes.detect_agent(env) or DEFAULT_AGENT
+        project = scopes.find_project(Path(cwd) if cwd else None, env)
+        return scopes.scope_key(persona, agent, str(project) if project else None)
+    except Exception:  # noqa: BLE001 - a hook must never block
+        return persona
+
+
 def resolve_persona(cwd: str, helios_dir: Path) -> str:
     """Scoped persona for the agent and project, else the stored default."""
     if not _has_scope_file(cwd, helios_dir):

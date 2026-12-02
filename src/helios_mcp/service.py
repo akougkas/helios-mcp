@@ -225,16 +225,33 @@ class HeliosService:
         return text
 
     def render(self, name: str | None, evidence: Evidence | None = None) -> Path:
-        """Write ``rendered/<persona>.md`` for the SessionStart hook.
+        """Write the SessionStart files: ``rendered/<persona>.md`` and, for a
+        scoped caller, ``rendered/<scope key>.md``.
 
-        The hook does not know which model the session will run, so the file
-        carries the blocks for the most observed models.
+        The persona file is the global aggregate with no scope, so it never
+        carries one project's intent into another. The scope file adds this
+        caller's intent, overlays and learned layer; the hook derives the same
+        key and prefers it. A malformed scope file skips only the scope file:
+        rendering runs after every evaluation and must not fail there.
+        The hook does not know which model the session will run, so the files
+        carry the blocks for the most observed models. Returns the file the
+        caller's session reads.
         """
         persona = self.persona(name)
-        path = persona_path(self.helios_dir / "rendered", persona, ".md")
-        text = self.render_text(persona, evidence=evidence, scope=self.scope())
-        atomic_write_text(path, text + "\n")
-        return path
+        rendered = self.helios_dir / "rendered"
+        path = persona_path(rendered, persona, ".md")
+        atomic_write_text(path, self.render_text(persona, evidence=evidence) + "\n")
+        key = self.key(persona)
+        if key is None:
+            return path
+        try:
+            scope = self.scope()
+        except scopes.ScopeError as exc:
+            logger.warning("not rendering scope %s: %s", key, exc)
+            return path
+        scoped = persona_path(rendered, key, ".md")
+        atomic_write_text(scoped, self.render_text(persona, scope=scope) + "\n")
+        return scoped
 
     # -- observation ---------------------------------------------------
 

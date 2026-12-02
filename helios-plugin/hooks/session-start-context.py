@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Sync SessionStart hook for Helios plugin.
 
-Injects HELIOS_DIR/rendered/<persona>.md into the new session's context,
-written by the MCP server's renderer whenever a profile changes. Runs
+Injects HELIOS_DIR/rendered/<scope key>.md into the new session's context,
+written by the MCP server's renderer whenever a profile changes. The key is
+the one the server derives for this agent and project, so one project's
+intent never reaches another's session. Without that file it falls back to
+rendered/<persona>.md, the unscoped global aggregate. Runs
 synchronously (hooks.json sets `"async": false` on this entry) because Claude
 Code only reads a SessionStart hook's stdout as context if it waits for
 the hook to finish.
@@ -26,7 +29,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _persona import resolve_persona  # noqa: E402
+from _persona import render_key, resolve_persona  # noqa: E402
 
 
 def main() -> None:
@@ -47,7 +50,10 @@ def main() -> None:
     helios_dir = Path(os.environ.get("HELIOS_DIR", str(Path.home() / ".helios")))
     persona = resolve_persona(cwd, helios_dir)
 
-    rendered_path = helios_dir / "rendered" / f"{persona}.md"
+    rendered = helios_dir / "rendered"
+    rendered_path = rendered / f"{render_key(cwd, persona)}.md"
+    if not rendered_path.is_file():
+        rendered_path = rendered / f"{persona}.md"
     try:
         if not rendered_path.is_file():
             sys.exit(0)
