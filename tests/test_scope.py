@@ -1,0 +1,259 @@
+"""Per-project and per-agent scopes: schema, precedence, blending, surfaces."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+import yaml
+from click.testing import CliRunner
+
+from helios_mcp import scope as scopes
+from helios_mcp.cli import main
+from helios_mcp.scope import PROJECT_CONFIG, USER_CONFIG, ScopeError
+from helios_mcp.security import SecurityError
+from helios_mcp.service import HeliosService
+
+
+@pytest.fixture
+def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    for var in ("HELIOS_AGENT", "HELIOS_PROJECT", "CLAUDECODE"):
+        monkeypatch.delenv(var, raising=False)
+    helios = tmp_path / "helios"
+    project = tmp_path / "proj"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    return helios, project
+
+
+def _write(path: Path, data: dict) -> None:
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+
+def _svc(helios: Path, project: Path, agent: str | None) -> HeliosService:
+    return HeliosService(helios, agent=agent, project=project)
+
+
+# -- detection ----------------------------------------------------------------
+
+
+def test_detect_agent_prefers_helios_agent() -> None:
+    assert scopes.detect_agent({"HELIOS_AGENT": "codex", "CLAUDECODE": "1"}) == "codex"
+    assert scopes.detect_agent({"CLAUDECODE": "1"}) == "claude-code"
+    assert scopes.detect_agent({}) is None
+
+
+def test_detect_agent_rejects_unsafe_names() -> None:
+    with pytest.raises(SecurityError):
+        scopes.detect_agent({"HELIOS_AGENT": "../etc"})
+
+
+def test_find_project_walks_up(tmp_path: Path) -> None:
+    (tmp_path / PROJECT_CONFIG).write_text("version: 1\n")
+    deep = tmp_path / "a" / "b"
+    deep.mkdir(parents=True)
+    assert scopes.find_project(deep, env={}) == tmp_path.resolve()
+    assert scopes.find_project(deep, env={"HELIOS_PROJECT": str(deep)}) == deep.resolve()
+
+
+def test_find_project_none_without_file(tmp_path: Path) -> None:
+    assert scopes.find_project(tmp_path, env={}) is None
+
+
+# -- schema -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("data, message", [
+    ({"version": 2}, "unsupported version"),
+    ({"bogus": 1}, "unknown keys"),
+    ({"weight": 2}, "weight"),
+    ({"dimensions": {"nope": "x"}}, "unknown dimension"),
+    ({"dimensions": {"narration": "loud"}}, "unknown state"),
+    ({"dimensions": {"narration": {"loud": 1}}}, "unknown states"),
+    ({"dimensions": {"narration": {"silent_action": -1}}}, "non-negative"),
+    ({"agents": {"codex": {"version": 1}}}, "unknown keys"),
+    ({"persona": "../x"}, "."),
+])
+def test_invalid_files_are_rejected(env: tuple[Path, Path], data: dict,
+                                    message: str) -> None:
+    helios, project = env
+    _write(project / PROJECT_CONFIG, data)
+    with pytest.raises((ScopeError, SecurityError), match=message):
+        scopes.resolve(helios, "codex", project)
+
+
+def test_user_config_keeps_its_llm_key(env: tuple[Path, Path]) -> None:
+    helios, project = env
+    helios.mkdir()
+    _write(helios / USER_CONFIG, {"llm": False, "intent": "be brief"})
+    assert scopes.resolve(helios, None, project).intents == [("user", "be brief")]
+
+
+def test_partial_and_bare_states_normalize(env: tuple[Path, Path]) -> None:
+    helios, project = env
+    _write(project / PROJECT_CONFIG, {"dimensions": {
+        "narration": "silent_action",
+        "structure": {"prose": 3, "light_structure": 1}}})
+    layer = scopes.resolve(helios, None, project).layers[0]
+    narration = layer.dimensions["narration"]
+    assert narration.most_likely() == "silent_action"
+    assert narration["silent_action"] == pytest.approx(0.8, abs=0.02)
+    structure = layer.dimensions["structure"]
+    assert sum(structure.probs) == pytest.approx(1.0)
+    assert structure["prose"] > structure["light_structure"] > 0
+    assert structure["heavy_structure"] > 0  # lifted to the floor
+
+
+# -- precedence ---------------------------------------------------------------
+
+
+def _layered(helios: Path, project: Path) -> None:
+    helios.mkdir(exist_ok=True)
+    _write(helios / USER_CONFIG, {
+        "persona": "writer", "intent": "user wide",
+        "agents": {"codex": {"persona": "researcher", "intent": "user codex"}}})
+    _write(project / PROJECT_CONFIG, {
+        "persona": "developer", "intent": "project wide",
+        "agents": {"codex": {"intent": "project codex"},
+                   "copilot": {"persona": "writer"}}})
+
+
+def test_precedence_and_intents(env: tuple[Path, Path]) -> None:
+    helios, project = env
+    _layered(helios, project)
+    codex = scopes.resolve(helios, "codex", project)
+    assert [la.source for la in codex.layers] == [
+        "user", "user:codex", "project", "project:codex"]
+    # project top level beats the user's codex entry
+    assert codex.persona == "developer"
+    assert [t for _, t in codex.intents] == [
+        "user wide", "user codex", "project wide", "project codex"]
+    assert scopes.resolve(helios, "copilot", project).persona == "writer"
+    # another agent sees no codex entries
+    assert "user codex" not in [t for _, t in
+                                scopes.resolve(helios, "pancode", project).intents]
+
+
+def test_describe_names_project_without_path(env: tuple[Path, Path]) -> None:
+    helios, project = env
+    _layered(helios, project)
+    desc = scopes.resolve(helios, "codex", project).describe()
+    assert desc["project"] == "proj"
+    assert str(project) not in json.dumps(desc)
+
+
+# -- service ------------------------------------------------------------------
+
+
+def test_service_persona_follows_scope_but_explicit_wins(
+        env: tuple[Path, Path]) -> None:
+    helios, project = env
+    svc = _svc(helios, project, "codex")
+    _layered(helios, project)
+    assert svc.persona(None) == "developer"
+    assert svc.persona("writer") == "writer"
+    assert svc.persona(None, agent="copilot") == "writer"
+
+
+def test_context_leads_with_intent_and_applies_overlay(
+        env: tuple[Path, Path]) -> None:
+    helios, project = env
+    svc = _svc(helios, project, "codex")
+    before = svc.negotiator.hierarchy.resolve("developer")
+    _write(project / PROJECT_CONFIG, {
+        "persona": "developer",
+        "agents": {"codex": {"intent": "ship the release", "weight": 0.0,
+                             "dimensions": {"narration": "narrates_and_recaps"}}}})
+    ctx = svc.context(None)
+    text = ctx["behavioral_context"]
+    assert text.startswith("User intent for codex in project 'proj'")
+    assert "[project:codex] ship the release" in text
+    assert ctx["scope"]["agent"] == "codex"
+    after = svc.negotiator.hierarchy.resolve(
+        "developer", overlays=svc.scope().profiles())
+    assert before.distributions["narration"].most_likely() != "narrates_and_recaps"
+    assert after.distributions["narration"].most_likely() == "narrates_and_recaps"
+    # identity of the persona survives the overlay
+    assert after.agent_id == before.agent_id
+    assert after.specialization_level == before.specialization_level
+
+
+def test_learning_baseline_excludes_scope(env: tuple[Path, Path]) -> None:
+    helios, project = env
+    svc = _svc(helios, project, "codex")
+    baseline = svc.negotiator.hierarchy.resolve("developer", include_session=False)
+    _write(project / PROJECT_CONFIG, {"dimensions": {"narration": "narrates_and_recaps"},
+                                      "weight": 0.0})
+    again = svc.negotiator.hierarchy.resolve("developer", include_session=False)
+    assert again.distributions["narration"] == baseline.distributions["narration"]
+
+
+def test_no_scope_leaves_context_unchanged(env: tuple[Path, Path]) -> None:
+    helios, project = env
+    svc = _svc(helios, project, None)
+    text = svc.context("developer")["behavioral_context"]
+    assert not text.startswith("User intent")
+
+
+# -- CLI ----------------------------------------------------------------------
+
+
+def test_cli_set_then_show(env: tuple[Path, Path]) -> None:
+    helios, project = env
+    runner = CliRunner()
+    base = ["--helios-dir", str(helios), "scope"]
+    r = runner.invoke(main, [*base, "set", "--project", str(project), "--agent", "codex",
+                             "--persona", "researcher", "--intent", "cite sources"])
+    assert r.exit_code == 0, r.output
+    r = runner.invoke(main, [*base, "set", "--user", "--intent", "be candid"])
+    assert r.exit_code == 0, r.output
+    r = runner.invoke(main, [*base, "show", "--agent", "codex",
+                             "--project", str(project)])
+    assert r.exit_code == 0, r.output
+    shown = json.loads(r.output)
+    assert shown["persona"] == "researcher"
+    assert [i["intent"] for i in shown["intents"]] == ["be candid", "cite sources"]
+
+
+def test_cli_set_rejects_bad_persona(env: tuple[Path, Path]) -> None:
+    helios, project = env
+    r = CliRunner().invoke(main, ["--helios-dir", str(helios), "scope", "set",
+                                  "--project", str(project), "--persona", "../x"])
+    assert r.exit_code != 0
+    assert not (project / PROJECT_CONFIG).exists()
+
+
+def test_cli_show_reports_bad_file(env: tuple[Path, Path]) -> None:
+    helios, project = env
+    (project / PROJECT_CONFIG).write_text("version: 9\n")
+    r = CliRunner().invoke(main, ["--helios-dir", str(helios), "scope", "show",
+                                  "--project", str(project)])
+    assert r.exit_code != 0
+    assert "unsupported version" in r.output
+
+
+# -- MCP ----------------------------------------------------------------------
+
+
+async def test_mcp_get_scope_and_context(env: tuple[Path, Path],
+                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    from helios_mcp.server import create_server
+
+    helios, project = env
+    monkeypatch.setenv("HELIOS_AGENT", "copilot")
+    monkeypatch.setenv("HELIOS_PROJECT", str(project))
+    _write(project / PROJECT_CONFIG, {
+        "agents": {"copilot": {"persona": "writer", "intent": "plain words"},
+                   "codex": {"persona": "researcher"}}})
+    server = await create_server(helios, import_root=project)
+    scope = await server.call_tool("get_scope", {})
+    scope_data = scope[1] if isinstance(scope, tuple) else scope.structured_content
+    assert scope_data["agent"] == "copilot"
+    assert scope_data["persona"] == "writer"
+    other = await server.call_tool("get_scope", {"agent": "codex"})
+    other_data = other[1] if isinstance(other, tuple) else other.structured_content
+    assert other_data["persona"] == "researcher"
+    ctx = await server.call_tool("get_behavioral_context", {})
+    ctx_data = ctx[1] if isinstance(ctx, tuple) else ctx.structured_content
+    assert ctx_data["persona"] == "writer"
+    assert "plain words" in ctx_data["behavioral_context"]

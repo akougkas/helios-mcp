@@ -11,12 +11,14 @@ import logging
 from pathlib import Path
 from typing import Any, TypedDict
 
+from . import scope as scopes
 from .atomic_ops import atomic_write_text, git_commit
 from .bootstrap import BootstrapManager
 from .drift import DEFAULT_CONFIG, DriftAssessment, DriftConfig
 from .estimator import Evidence
 from .negotiation import Evaluation, Negotiator, describe
 from .renderer import BehavioralRenderer
+from .scope import Scope
 from .security import SecurityError, persona_path, validate_persona_name
 from .store import ObservationStore, TurnObservation
 
@@ -99,11 +101,17 @@ def _ingest_module() -> Any:
 
 class HeliosService:
     def __init__(self, helios_dir: Path, config: DriftConfig = DEFAULT_CONFIG,
-                 bootstrap: bool = True) -> None:
+                 bootstrap: bool = True, agent: str | None = None,
+                 project: Path | None = None) -> None:
         # Resolved, so paths built under it (persona_path resolves) stay
         # relative to it even when HELIOS_DIR is relative or a symlink.
         self.helios_dir = helios_dir = Path(helios_dir).resolve()
         self.config = config
+        # The calling agent and project, from the host's launch environment
+        # unless given. A call may still name another agent.
+        self.agent = validate_persona_name(agent) if agent else scopes.detect_agent()
+        self.project = (Path(project).resolve() if project is not None
+                        else scopes.find_project())
         self.negotiator = Negotiator(helios_dir, config)
         self.ledger = ObservationStore(helios_dir)
         if bootstrap:
@@ -113,12 +121,23 @@ class HeliosService:
                 for persona in self.list_personas():
                     self.render(persona)
 
+    # -- scope ---------------------------------------------------------
+
+    def scope(self, agent: str | None = None) -> Scope:
+        """The declared scope for ``agent`` (default: the calling agent)
+        in this server's project."""
+        who = validate_persona_name(agent) if agent else self.agent
+        return scopes.resolve(self.helios_dir, who, self.project)
+
     # -- personas ------------------------------------------------------
 
-    def persona(self, name: str | None) -> str:
-        """Validate ``name``, or fall back to the configured default persona."""
+    def persona(self, name: str | None, agent: str | None = None) -> str:
+        """Validate ``name``, else the scope's persona, else the default."""
         if name:
             return validate_persona_name(name)
+        scoped = self.scope(agent).persona
+        if scoped:
+            return scoped
         path = self.helios_dir / DEFAULT_PERSONA_FILE
         try:
             stored = path.read_text(encoding="utf-8").strip()
@@ -142,26 +161,41 @@ class HeliosService:
             if not p.stem.endswith("_user")
         )
 
-    def context(self, name: str | None, model: str | None = None) -> dict[str, Any]:
-        persona = self.persona(name)
-        profile = self.negotiator.hierarchy.resolve(persona)
+    def context(self, name: str | None, model: str | None = None,
+                agent: str | None = None) -> dict[str, Any]:
+        scope = self.scope(agent)
+        persona = self.persona(name, agent)
+        profile = self.negotiator.hierarchy.resolve(
+            persona, overlays=scope.profiles())
         evidence = self.negotiator.evidence(persona)
         return {
             "persona": persona,
-            "behavioral_context": self.render_text(persona, model, evidence),
+            "behavioral_context": self.render_text(persona, model, evidence, scope),
             "observation_count": evidence.turns,
             "specialization_level": profile.specialization_level,
+            "scope": scope.describe(),
         }
 
     def render_text(self, name: str | None, model: str | None = None,
-                    evidence: Evidence | None = None) -> str:
+                    evidence: Evidence | None = None,
+                    scope: Scope | None = None) -> str:
         """The context text, with counter-tendency blocks for ``model`` or,
-        when it is unknown, for the most observed models."""
+        when it is unknown, for the most observed models. With ``scope``, the
+        user's stated intent leads and its overlays shape the profile."""
         persona = self.persona(name)
-        profile = self.negotiator.hierarchy.resolve(persona)
+        profile = self.negotiator.hierarchy.resolve(
+            persona, overlays=scope.profiles() if scope else ())
         fingerprints = [(m, a) for m, _, a in
                         self.negotiator.model_fingerprints(persona, evidence)]
-        return BehavioralRenderer().render(profile, persona, fingerprints, model)
+        text = BehavioralRenderer().render(profile, persona, fingerprints, model)
+        if scope and scope.intents:
+            where = f" in project '{scope.project.name}'" if scope.project else ""
+            who = f" for {scope.agent}" if scope.agent else ""
+            head = [f"User intent{who}{where} (stated by the user; it outranks "
+                    "the learned tendencies below):"]
+            head += [f"- [{src}] {txt}" for src, txt in scope.intents]
+            text = "\n".join(head) + "\n\n" + text
+        return text
 
     def render(self, name: str | None, evidence: Evidence | None = None) -> Path:
         """Write ``rendered/<persona>.md`` for the SessionStart hook.

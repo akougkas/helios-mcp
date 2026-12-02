@@ -1,4 +1,4 @@
-"""Structured-output and annotation metadata tests for the 7 MCP tools.
+"""Structured-output and annotation metadata tests for the 8 MCP tools.
 
 These tests introspect the server object returned by ``create_server()``
 directly (via ``list_tools()``) rather than invoking the tools, so they
@@ -15,6 +15,11 @@ from helios_mcp.server import create_server
 
 EXPECTED_HINTS = {
     "list_personas": {
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
+    },
+    "get_scope": {
         "readOnlyHint": True,
         "destructiveHint": False,
         "idempotentHint": True,

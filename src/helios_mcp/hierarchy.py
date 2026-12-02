@@ -12,6 +12,8 @@ and dimensions a level does not declare pass through from its parent.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from .distribution import BehavioralDistribution
@@ -39,7 +41,8 @@ class IdentityHierarchy:
     # ------------------------------------------------------------------
 
     def resolve(
-        self, persona_name: str, include_session: bool = True
+        self, persona_name: str, include_session: bool = True,
+        overlays: Sequence[BehavioralProfile] = (),
     ) -> BehavioralProfile:
         """Load and blend the full inheritance chain for a persona.
 
@@ -82,6 +85,12 @@ class IdentityHierarchy:
         if user is not None:
             resolved = self._blend_profiles(resolved, user)
 
+        # Declared scope overlays (user/project, per agent): above what was
+        # learned, below a temporary session override. Callers that judge
+        # learning (negotiation) pass none.
+        for overlay in overlays:
+            resolved = self._overlay(resolved, overlay)
+
         # Level 4: session override
         session_path = self.temporary_path / f"{persona_name}.yaml"
         session = self._load_level(session_path) if include_session else None
@@ -103,6 +112,17 @@ class IdentityHierarchy:
         except Exception as exc:
             logger.warning(f"Failed to load profile from {path}: {exc}")
             return None
+
+    def _overlay(self, base: BehavioralProfile,
+                 overlay: BehavioralProfile) -> BehavioralProfile:
+        """Blend ``overlay``'s distributions into ``base`` at its weight,
+        keeping ``base``'s identity (agent id, level, metadata)."""
+        weight = max(0.0, min(_MAX_WEIGHT, overlay.inherit_weight
+                              if overlay.inherit_weight is not None else 0.5))
+        dists = dict(base.distributions)
+        for dim, dist in overlay.distributions.items():
+            dists[dim] = dists[dim].kl_blend(dist, weight)
+        return replace(base, distributions=dists)
 
     def _blend_profiles(
         self,

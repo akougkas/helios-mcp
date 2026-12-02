@@ -27,6 +27,7 @@ from typing import (
     NotRequired,
     TypedDict,
     TypeVar,
+    cast,
 )
 
 from mcp.server.caching import CacheHint
@@ -83,7 +84,9 @@ INSTRUCTIONS = (
     "proposal to the user, then call negotiate_update with their decision; omit "
     "decision and a client with form elicitation asks the user directly. Only "
     "accepted changes and auto-accepts alter a profile, and every change is "
-    "git-committed."
+    "git-committed. The context follows the user's declared scope: a "
+    "per-project .helios.yaml and HELIOS_DIR/config.yaml can set the persona, "
+    "the user's intent and overlays per agent; get_scope shows what applies."
 )
 
 _ICON_SVG = (
@@ -96,6 +99,12 @@ ICONS = [Icon(
     src="data:image/svg+xml;base64," + base64.b64encode(_ICON_SVG.encode()).decode(),
     mime_type="image/svg+xml", sizes=["any"],
 )]
+
+AgentName = Annotated[str, Field(
+    pattern=f"^$|{SAFE_PERSONA_NAME_PATTERN.pattern}",
+    max_length=50,
+    description="Calling agent, e.g. claude-code, codex, copilot or pancode. Omit "
+    "to use HELIOS_AGENT from the host's MCP config")]
 
 PersonaName = Annotated[str, Field(
     pattern=f"^$|{SAFE_PERSONA_NAME_PATTERN.pattern}",
@@ -150,6 +159,15 @@ class GetBehavioralContextResult(TypedDict):
     truncated: bool
     observation_count: int
     specialization_level: int
+    scope: dict[str, Any]
+
+
+class GetScopeResult(TypedDict):
+    agent: str | None
+    project: str | None
+    persona: str | None
+    intents: list[dict[str, str]]
+    layers: list[dict[str, Any]]
 
 
 class ObserveInteractionResult(TypedDict):
@@ -450,14 +468,26 @@ async def create_server(helios_dir: Path | None = None,
             description="Model id of the calling agent, e.g. claude-opus-5. When "
             "given, the context counters that model's own observed tendencies; "
             "otherwise it covers the most observed models")] = "",
+        agent: AgentName = "",
     ) -> GetBehavioralContextResult:
         with _errors("get_behavioral_context"):
-            ctx = service.context(persona_name or None, model or None)
+            ctx = service.context(persona_name or None, model or None,
+                                  agent or None)
         text, truncated = _cap(ctx["behavioral_context"])
         return {"persona": ctx["persona"], "behavioral_context": text,
                 "truncated": truncated,
                 "observation_count": ctx["observation_count"],
-                "specialization_level": ctx["specialization_level"]}
+                "specialization_level": ctx["specialization_level"],
+                "scope": ctx["scope"]}
+
+    @tool("get_scope", "Get Scope",
+          "Show the user's declared scope for this agent in this project: the "
+          "persona it selects, the stated intents and the overlay layers, from "
+          "HELIOS_DIR/config.yaml and the project's .helios.yaml. Reads only.",
+          read_only=True, destructive=False, idempotent=True)
+    def get_scope(agent: AgentName = "") -> GetScopeResult:
+        with _errors("get_scope", "check the YAML in config.yaml / .helios.yaml"):
+            return cast(GetScopeResult, service.scope(agent or None).describe())
 
     @tool("observe_interaction", "Observe Interaction",
           "Record the answered assistant turns of a conversation in the persona's "

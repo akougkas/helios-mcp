@@ -208,6 +208,68 @@ def persona_default_command(name: str | None, helios_dir: Path | None) -> None:
         raise click.BadParameter(str(e), param_hint="NAME") from e
 
 
+@main.group("scope")
+def scope_group() -> None:
+    """Per-project and per-agent scope: persona, intent and overlays."""
+
+
+@scope_group.command("show")
+@click.option("--agent", default=None,
+              help="Agent id (default: HELIOS_AGENT), e.g. claude-code, codex")
+@click.option("--project", "project", type=click.Path(path_type=Path),
+              default=None, help="Project dir (default: HELIOS_PROJECT or the "
+              "nearest .helios.yaml above cwd)")
+@click.option("--context", "with_context", is_flag=True,
+              help="Also print the behavioral context this scope yields")
+@helios_dir_option
+def scope_show_command(agent: str | None, project: Path | None,
+                       with_context: bool, helios_dir: Path | None) -> None:
+    """Show the scope that applies to AGENT in PROJECT."""
+    from .scope import ScopeError
+
+    ctx = click.get_current_context()
+    root = helios_dir or ctx.find_root().obj["helios_dir"]
+    try:
+        service = HeliosService(root, agent=agent, project=project)
+        click.echo(json.dumps(service.scope().describe(), indent=2))
+        if with_context:
+            click.echo(service.context(None)["behavioral_context"])
+    except (ScopeError, SecurityError) as e:
+        raise click.ClickException(str(e)) from e
+
+
+@scope_group.command("set")
+@click.option("--agent", default=None,
+              help="Write under agents.<AGENT> (default: the file's top level)")
+@click.option("--project", "project", type=click.Path(path_type=Path),
+              default=None, help="Write <PROJECT>/.helios.yaml")
+@click.option("--user", "user", is_flag=True,
+              help="Write HELIOS_DIR/config.yaml instead of a project file")
+@click.option("--persona", default=None, help="Persona this scope selects")
+@click.option("--intent", default=None, help="What the user wants from the agent")
+@helios_dir_option
+def scope_set_command(agent: str | None, project: Path | None, user: bool,
+                      persona: str | None, intent: str | None,
+                      helios_dir: Path | None) -> None:
+    """Set the persona and/or intent for a project or the user, per agent."""
+    from .scope import PROJECT_CONFIG, USER_CONFIG, ScopeError, write_entry
+
+    if persona is None and intent is None:
+        raise click.UsageError("give --persona and/or --intent")
+    if user and project:
+        raise click.UsageError("--user and --project are exclusive")
+    ctx = click.get_current_context()
+    root = Path(helios_dir or ctx.find_root().obj["helios_dir"])
+    path = (root / USER_CONFIG if user
+            else (project or Path.cwd()) / PROJECT_CONFIG)
+    try:
+        write_entry(path, agent, persona=persona, intent=intent)
+    except (ScopeError, SecurityError) as e:
+        raise click.ClickException(str(e)) from e
+    where = f"agents.{agent}" if agent else "top level"
+    click.echo(f"Wrote {where} of {path}")
+
+
 @main.command("export")
 @click.argument("persona", required=False)
 @click.option("--format", "fmt", type=click.Choice(["yaml", "json", "soulspec"]),
