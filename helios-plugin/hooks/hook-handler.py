@@ -180,12 +180,41 @@ def _ingest_command(
     ]
 
 
+def _ingest_env_and_cwd(cwd: str) -> tuple[dict[str, str], str | None]:
+    """Build subprocess env and cwd so ingest lands in the Claude Code scope."""
+    env = os.environ.copy()
+    env["HELIOS_AGENT"] = "claude-code"
+    run_cwd: str | None = None
+    if cwd:
+        try:
+            cwd_path = Path(cwd).expanduser().resolve()
+            if cwd_path.is_dir():
+                run_cwd = str(cwd_path)
+                if not (env.get("HELIOS_PROJECT") or "").strip():
+                    project: Path | None = None
+                    try:
+                        from helios_mcp.scope import find_project
+
+                        project = find_project(cwd_path, env)
+                    except ImportError:
+                        for d in (cwd_path, *cwd_path.parents):
+                            if (d / ".helios.yaml").is_file():
+                                project = d
+                                break
+                    if project is not None:
+                        env["HELIOS_PROJECT"] = str(project)
+        except OSError:
+            run_cwd = None
+    return env, run_cwd
+
+
 def _trigger_ingest(
     event_type: str,
     persona: str,
     session_id: str,
     transcript_path: str,
     helios_dir: Path,
+    cwd: str = "",
 ) -> None:
     """Fire-and-forget `helios-mcp ingest` for a finished turn/session.
 
@@ -215,6 +244,7 @@ def _trigger_ingest(
         return
 
     cmd = _ingest_command(persona, session_id, transcript_path, helios_dir)
+    env, run_cwd = _ingest_env_and_cwd(cwd)
 
     if event_type == "session-end":
         cmd.append("--final")
@@ -229,6 +259,8 @@ def _trigger_ingest(
                     stdout=log_file,
                     stderr=subprocess.STDOUT,
                     start_new_session=True,
+                    env=env,
+                    cwd=run_cwd,
                 )
         return
 
@@ -241,6 +273,8 @@ def _trigger_ingest(
             capture_output=True,
             timeout=_INGEST_TIMEOUT_SECONDS,
             check=False,
+            env=env,
+            cwd=run_cwd,
         )
 
 
@@ -295,7 +329,9 @@ def main() -> None:
         pass  # observe-only: a write failure must never surface to the user
 
     if event_type in _INGEST_TRIGGER_EVENTS:
-        _trigger_ingest(event_type, persona, session_id, transcript_path, helios_dir)
+        _trigger_ingest(
+            event_type, persona, session_id, transcript_path, helios_dir, cwd=cwd
+        )
 
 
 if __name__ == "__main__":
