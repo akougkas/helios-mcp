@@ -123,7 +123,7 @@ def scope_key(persona: str, agent: str | None = None,
     With neither, it is ``persona`` itself, so unscoped data keeps loading as
     the global aggregate. Otherwise a short digest of the three, so the name
     is a valid persona name whatever the project is called. ``project`` is
-    the project name, never a path.
+    the resolved project path, so two clones with the same name stay apart.
     """
     if not agent and not project:
         return persona

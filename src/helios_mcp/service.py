@@ -134,8 +134,8 @@ class HeliosService:
         """Storage key of the caller's scope for ``persona``, or None when the
         caller has neither agent nor project (the global persona itself)."""
         who = validate_persona_name(agent) if agent else self.agent
-        name = self.project.name if self.project else None
-        key = scopes.scope_key(persona, who, name)
+        where = str(self.project) if self.project else None
+        key = scopes.scope_key(persona, who, where)
         return None if key == persona else key
 
     def _proposal_key(self, persona: str, proposal_id: str,
@@ -208,7 +208,7 @@ class HeliosService:
         user's stated intent leads and its overlays shape the profile."""
         persona = self.persona(name)
         key = (scopes.scope_key(persona, scope.agent,
-                                scope.project.name if scope.project else None)
+                                str(scope.project) if scope.project else None)
                if scope else None)
         key = None if key == persona else key
         profile = self.negotiator.hierarchy.resolve(
