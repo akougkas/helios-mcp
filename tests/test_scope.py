@@ -299,3 +299,20 @@ def test_write_entry_handles_null_agents(tmp_path: Path) -> None:
     layers = load_file(path, "project", "codex")
     assert any(la.source == "project:codex" and la.intent == "direct" for la in layers)
 
+
+def test_load_file_rejects_bool_version_and_unknown_agent_keys(tmp_path: Path) -> None:
+    from helios_mcp.scope import ScopeError, load_file
+
+    bool_ver = tmp_path / "bool.yaml"
+    bool_ver.write_text("version: true\nintent: hi\n", encoding="utf-8")
+    with pytest.raises(ScopeError, match="unsupported version"):
+        load_file(bool_ver, "project", "codex")
+
+    bad_key = tmp_path / "bad_agent_key.yaml"
+    bad_key.write_text(
+        "version: 1\nagents:\n  other:\n    bogus: 1\n", encoding="utf-8"
+    )
+    with pytest.raises(ScopeError, match="unknown keys"):
+        load_file(bad_key, "project", "codex")
+
+

@@ -207,7 +207,7 @@ def _validate_data(data: Any, source: str, *,
     if not isinstance(data, dict):
         raise ScopeError(f"{source}: top level must be a mapping")
     version = data.get("version", SCHEMA)
-    if version != SCHEMA:
+    if isinstance(version, bool) or not isinstance(version, int) or version != SCHEMA:
         raise ScopeError(f"{source}: unsupported version {version!r}")
     agents = data.get("agents")
     if agents is None:
@@ -217,10 +217,12 @@ def _validate_data(data: Any, source: str, *,
     base = {k: v for k, v in data.items()
             if source != "user" or k not in _USER_EXTRA}
     base_layer = _layer(base, source, _KEYS)
-    if all_agents:
-        for name, entry in agents.items():
-            if entry is not None and not isinstance(entry, dict):
-                raise ScopeError(f"{source}.agents.{name} must be a mapping")
+    for name, entry in agents.items():
+        if not isinstance(name, str) or not name.strip():
+            raise ScopeError(f"{source}.agents: agent key must be a non-empty string")
+        if entry is not None and not isinstance(entry, dict):
+            raise ScopeError(f"{source}.agents.{name} must be a mapping")
+        if all_agents or entry is not None:
             _layer(entry or {}, f"{source}:{name}", _AGENT_KEYS)
     return base_layer, agents
 
