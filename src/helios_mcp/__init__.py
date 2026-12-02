@@ -7,11 +7,6 @@ try:
 except ImportError:
     tomllib = None  # type: ignore[assignment]
 
-try:
-    from importlib.metadata import version
-except ImportError:
-    version = None  # type: ignore[assignment]
-
 
 def _get_version() -> str:
     try:
@@ -25,8 +20,10 @@ def _get_version() -> str:
     except Exception:
         pass
     try:
-        if version is not None:
-            return version("helios-mcp")
+        # Imported here: importlib.metadata costs ~17 ms, which hooks pay per event.
+        from importlib.metadata import version
+
+        return version("helios-mcp")
     except Exception:
         pass
     return "0.6.0"

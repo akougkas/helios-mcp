@@ -1,77 +1,62 @@
-"""Shared, stdlib-only persona resolution for Helios plugin hook scripts.
+"""Persona resolution for Helios plugin hook scripts.
 
-hook-handler.py and session-start-context.py both need this and both run
-under the bare `python3` on PATH, not necessarily inside the project's
-managed venv, so this stays a plain sibling module (imported via a
-sys.path insert of its own directory) rather than a helios import.
+Resolves the persona through the same scope resolver the server uses
+(helios_mcp.scope.resolve), so a hook records observations under the
+persona the server would pick: the calling agent is HELIOS_AGENT (else
+claude-code), the project is HELIOS_PROJECT or the nearest .helios.yaml
+at or above the hook's cwd. With no scoped persona it falls back to
+HELIOS_DIR/default_persona, then "default", as HeliosService.persona does.
 
-Mirrors helios_mcp.security.validate_persona_name's whitelist exactly.
-tests/test_hook_handler.py asserts the two agree.
+hooks.json runs the hooks under `uvx --from <helios-mcp> python`, so
+helios_mcp is importable. Hooks must never block, so any failure yields
+the default persona.
 """
 
 import os
-import re
 from pathlib import Path
 
-SAFE_PERSONA_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,50}$")
+from helios_mcp.security import SecurityError, validate_persona_name
 
 DEFAULT_PERSONA_FILENAME = "default_persona"
-PERSONA_MARKER_FILENAME = ".helios-persona"
-MAX_PERSONA_WALK_DEPTH = 64  # bound the upward directory walk
+FALLBACK_PERSONA = "default"
+DEFAULT_AGENT = "claude-code"
 
 
-def validate_persona_name(name: str) -> str | None:
-    """Return name if it passes the persona-name whitelist, else None.
-
-    Never raises. Callers are hot-path hooks that must never block.
-    """
-    if not isinstance(name, str):
-        return None
-    if name != name.strip():
-        return None
-    if not SAFE_PERSONA_NAME_PATTERN.match(name):
-        return None
-    return name
-
-
-def _read_first_line(path: Path) -> str | None:
+def _stored_default(helios_dir: Path) -> str:
     try:
-        if not path.is_file():
-            return None
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
-    first_line = text.splitlines()[0] if text.splitlines() else ""
-    return first_line.strip()
+        stored = (helios_dir / DEFAULT_PERSONA_FILENAME).read_text(
+            encoding="utf-8").strip()
+        return validate_persona_name(stored)
+    except (OSError, SecurityError):
+        return FALLBACK_PERSONA
+
+
+def _has_scope_file(cwd: str, helios_dir: Path) -> bool:
+    """Cheap check for any file the scope resolver would read."""
+    if os.environ.get("HELIOS_PROJECT", "").strip():
+        return True
+    if (helios_dir / "config.yaml").is_file():
+        return True
+    here = Path(cwd or os.getcwd()).resolve()
+    return any((d / ".helios.yaml").is_file() for d in (here, *here.parents))
 
 
 def resolve_persona(cwd: str, helios_dir: Path) -> str:
-    """HELIOS_PERSONA env > .helios-persona walking up from cwd > \
-HELIOS_DIR/default_persona > "default"."""
-    env_persona = validate_persona_name(os.environ.get("HELIOS_PERSONA", ""))
-    if env_persona:
-        return env_persona
+    """Scoped persona for the agent and project, else the stored default."""
+    if not _has_scope_file(cwd, helios_dir):
+        return _stored_default(helios_dir)
+    try:
+        # Imported only when a scope file exists: the resolver costs ~40 ms and
+        # most hook events run in projects without one.
+        from helios_mcp import scope as scopes
 
-    if cwd:
-        try:
-            current: Path | None = Path(cwd).resolve()
-        except OSError:
-            current = None
-        if current is not None:
-            for _ in range(MAX_PERSONA_WALK_DEPTH):
-                candidate = _read_first_line(current / PERSONA_MARKER_FILENAME)
-                if candidate:
-                    validated = validate_persona_name(candidate)
-                    if validated:
-                        return validated
-                if current.parent == current:
-                    break
-                current = current.parent
-
-    default_file_persona = _read_first_line(helios_dir / DEFAULT_PERSONA_FILENAME)
-    if default_file_persona:
-        validated = validate_persona_name(default_file_persona)
-        if validated:
-            return validated
-
-    return "default"
+        env = os.environ
+        agent = scopes.detect_agent(env) or DEFAULT_AGENT
+        start = Path(cwd) if cwd else None
+        project = scopes.find_project(start, env)
+        scoped = scopes.resolve(helios_dir, agent, project).persona
+        if scoped:
+            return validate_persona_name(scoped)
+    except Exception:  # noqa: BLE001 - a hook must never block
+        pass
+    return _stored_default(helios_dir)

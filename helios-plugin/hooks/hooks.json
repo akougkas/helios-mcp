@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py post-tool",
+            "command": "uvx --from \"${HELIOS_SOURCE:-helios-mcp}\" python ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py post-tool",
             "async": true
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py post-tool-failure",
+            "command": "uvx --from \"${HELIOS_SOURCE:-helios-mcp}\" python ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py post-tool-failure",
             "async": true
           }
         ]
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py prompt-submit",
+            "command": "uvx --from \"${HELIOS_SOURCE:-helios-mcp}\" python ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py prompt-submit",
             "async": true
           }
         ]
@@ -41,7 +41,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py subagent-start",
+            "command": "uvx --from \"${HELIOS_SOURCE:-helios-mcp}\" python ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py subagent-start",
             "async": true
           }
         ]
@@ -53,7 +53,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py subagent-stop",
+            "command": "uvx --from \"${HELIOS_SOURCE:-helios-mcp}\" python ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py subagent-stop",
             "async": true
           }
         ]
@@ -65,12 +65,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py session-start",
+            "command": "uvx --from \"${HELIOS_SOURCE:-helios-mcp}\" python ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py session-start",
             "async": true
           },
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/session-start-context.py",
+            "command": "uvx --from \"${HELIOS_SOURCE:-helios-mcp}\" python ${CLAUDE_PLUGIN_ROOT}/hooks/session-start-context.py",
             "async": false
           }
         ]
@@ -82,7 +82,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py session-end",
+            "command": "uvx --from \"${HELIOS_SOURCE:-helios-mcp}\" python ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py session-end",
             "async": true
           }
         ]
@@ -93,7 +93,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py stop",
+            "command": "uvx --from \"${HELIOS_SOURCE:-helios-mcp}\" python ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py stop",
             "async": true
           }
         ]
@@ -104,7 +104,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py notification",
+            "command": "uvx --from \"${HELIOS_SOURCE:-helios-mcp}\" python ${CLAUDE_PLUGIN_ROOT}/hooks/hook-handler.py notification",
             "async": true
           }
         ]

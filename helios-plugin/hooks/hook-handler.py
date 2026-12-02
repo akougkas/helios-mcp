@@ -3,11 +3,9 @@
 
 Called by Claude Code via hooks.json on every hook event. Reads JSON from
 stdin, derives a small set of privacy-safe features, and appends one JSONL
-record per event. Runs under the bare `python3` on PATH, not necessarily
-inside the project's managed venv, so this file stays stdlib-only and
-imports persona resolution from the sibling _persona.py module rather
-than from helios_mcp.security. tests/test_hook_handler.py asserts
-_persona.py agrees with the package's own validator.
+record per event. Persona resolution lives in the sibling _persona.py
+module and uses the server's scope resolver (helios_mcp.scope), so
+hooks.json launches this file through `uvx --from helios-mcp python`.
 
 Exit code 0 always (observe-only, never block, never raise past main()).
 

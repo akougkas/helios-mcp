@@ -16,7 +16,7 @@ rendered markdown directly rather than wrapping it in that envelope.
 Silent no-op (no stdout, exit 0) whenever there's nothing to inject:
 a fresh install, an unrendered persona, or a read failure. A session
 start is never delayed or polluted by a missing file this way. Must
-stay fast: this hook blocks session start, stdlib-only, no subprocess,
+stay fast: this hook blocks session start, no subprocess,
 one file read.
 """
 

@@ -20,12 +20,9 @@ from pathlib import Path
 
 import pytest
 
-from helios_mcp.security import validate_persona_name as pkg_validate_persona_name
-
 HOOKS_DIR = Path(__file__).parent.parent / "helios-plugin" / "hooks"
 HANDLER = HOOKS_DIR / "hook-handler.py"
 SESSION_START_CONTEXT = HOOKS_DIR / "session-start-context.py"
-PERSONA_MODULE = HOOKS_DIR / "_persona.py"
 
 
 def _load_module(path: Path, name: str):
@@ -37,10 +34,6 @@ def _load_module(path: Path, name: str):
 
 def _load_hook_handler_module():
     return _load_module(HANDLER, "hook_handler")
-
-
-def _load_persona_module():
-    return _load_module(PERSONA_MODULE, "helios_hook_persona")
 
 
 @pytest.fixture
@@ -60,7 +53,8 @@ def _run_handler(
     """Run the hook handler script with the given event type and stdin data."""
     env = os.environ.copy()
     env["HELIOS_DIR"] = str(helios_dir)
-    env.pop("HELIOS_PERSONA", None)
+    for k in ("HELIOS_AGENT", "HELIOS_PROJECT", "CLAUDECODE"):
+        env.pop(k, None)
     env.pop("HELIOS_DISABLE", None)
     if extra_env:
         env.update(extra_env)
@@ -245,104 +239,80 @@ class TestHookHandlerPrivacy:
 
 
 class TestHookHandlerPersonaResolution:
-    def test_env_var_takes_priority(self, helios_dir, tmp_path):
-        marker_dir = tmp_path / "proj"
-        marker_dir.mkdir()
-        (marker_dir / ".helios-persona").write_text("from-file\n")
-        _run_handler(
-            "post-tool",
-            {"tool_name": "Read", "cwd": str(marker_dir)},
-            helios_dir,
-            extra_env={"HELIOS_PERSONA": "from-env"},
-        )
-        assert (helios_dir / "observations" / "hooks" / "from-env.jsonl").exists()
-
-    def test_marker_file_in_cwd(self, helios_dir, tmp_path):
-        marker_dir = tmp_path / "proj"
-        marker_dir.mkdir()
-        (marker_dir / ".helios-persona").write_text("coder\n")
-        _run_handler(
-            "post-tool",
-            {"tool_name": "Read", "cwd": str(marker_dir)},
-            helios_dir,
-        )
+    def test_project_scope_persona(self, helios_dir, tmp_path):
+        root = tmp_path / "proj"
+        root.mkdir()
+        (root / ".helios.yaml").write_text("version: 1\npersona: coder\n")
+        _run_handler("post-tool", {"tool_name": "Read", "cwd": str(root)}, helios_dir)
         assert (helios_dir / "observations" / "hooks" / "coder.jsonl").exists()
 
-    def test_marker_file_found_walking_up_from_cwd(self, helios_dir, tmp_path):
+    def test_scope_found_walking_up_from_cwd(self, helios_dir, tmp_path):
         root = tmp_path / "proj"
-        nested = root / "a" / "b" / "c"
+        nested = root / "a" / "b"
         nested.mkdir(parents=True)
-        (root / ".helios-persona").write_text("researcher\n")
-        _run_handler(
-            "post-tool",
-            {"tool_name": "Read", "cwd": str(nested)},
-            helios_dir,
-        )
+        (root / ".helios.yaml").write_text("version: 1\npersona: researcher\n")
+        _run_handler("post-tool", {"tool_name": "Read", "cwd": str(nested)}, helios_dir)
         assert (helios_dir / "observations" / "hooks" / "researcher.jsonl").exists()
 
-    def test_helios_dir_default_persona_used_when_no_marker(self, helios_dir, tmp_path):
+    def test_agent_entry_overrides_top_level(self, helios_dir, tmp_path):
+        root = tmp_path / "proj"
+        root.mkdir()
+        (root / ".helios.yaml").write_text(
+            "version: 1\npersona: coder\n"
+            "agents:\n  claude-code:\n    persona: reviewer\n")
+        _run_handler("post-tool", {"tool_name": "Read", "cwd": str(root)}, helios_dir)
+        assert (helios_dir / "observations" / "hooks" / "reviewer.jsonl").exists()
+
+    def test_helios_agent_selects_agent_entry(self, helios_dir, tmp_path):
+        root = tmp_path / "proj"
+        root.mkdir()
+        (root / ".helios.yaml").write_text(
+            "version: 1\nagents:\n  claude-code:\n    persona: reviewer\n"
+            "  other:\n    persona: writer\n")
+        _run_handler("post-tool", {"tool_name": "Read", "cwd": str(root)},
+                     helios_dir, extra_env={"HELIOS_AGENT": "other"})
+        assert (helios_dir / "observations" / "hooks" / "writer.jsonl").exists()
+
+    def test_helios_project_env_selects_project(self, helios_dir, tmp_path):
+        root = tmp_path / "proj"
+        root.mkdir()
+        (root / ".helios.yaml").write_text("version: 1\npersona: coder\n")
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        _run_handler("post-tool", {"tool_name": "Read", "cwd": str(elsewhere)},
+                     helios_dir, extra_env={"HELIOS_PROJECT": str(root)})
+        assert (helios_dir / "observations" / "hooks" / "coder.jsonl").exists()
+
+    def test_helios_dir_default_persona_used_when_no_scope(self, helios_dir, tmp_path):
         helios_dir.mkdir(parents=True)
         (helios_dir / "default_persona").write_text("writer\n")
-        cwd_no_marker = tmp_path / "elsewhere"
-        cwd_no_marker.mkdir()
-        _run_handler(
-            "post-tool",
-            {"tool_name": "Read", "cwd": str(cwd_no_marker)},
-            helios_dir,
-        )
+        cwd = tmp_path / "elsewhere"
+        cwd.mkdir()
+        _run_handler("post-tool", {"tool_name": "Read", "cwd": str(cwd)}, helios_dir)
         assert (helios_dir / "observations" / "hooks" / "writer.jsonl").exists()
 
     def test_falls_back_to_default(self, helios_dir):
         _run_handler("post-tool", {"tool_name": "Read"}, helios_dir)
         assert (helios_dir / "observations" / "hooks" / "default.jsonl").exists()
 
-    def test_malicious_marker_file_is_rejected(self, helios_dir, tmp_path):
-        marker_dir = tmp_path / "proj"
-        marker_dir.mkdir()
-        (marker_dir / ".helios-persona").write_text("../../../etc/evil\n")
-        _run_handler(
-            "post-tool",
-            {"tool_name": "Read", "cwd": str(marker_dir)},
-            helios_dir,
-        )
-        # Falls through to "default" rather than writing outside helios_dir.
+    def test_removed_selectors_are_ignored(self, helios_dir, tmp_path):
+        root = tmp_path / "proj"
+        root.mkdir()
+        (root / ".helios-persona").write_text("legacy\n")
+        _run_handler("post-tool", {"tool_name": "Read", "cwd": str(root)},
+                     helios_dir, extra_env={"HELIOS_PERSONA": "legacy-env"})
+        hooks = helios_dir / "observations" / "hooks"
+        assert (hooks / "default.jsonl").exists()
+        assert not (hooks / "legacy.jsonl").exists()
+        assert not (hooks / "legacy-env.jsonl").exists()
+
+    def test_malicious_scope_persona_is_rejected(self, helios_dir, tmp_path):
+        root = tmp_path / "proj"
+        root.mkdir()
+        (root / ".helios.yaml").write_text("version: 1\npersona: ../../etc/evil\n")
+        _run_handler("post-tool", {"tool_name": "Read", "cwd": str(root)}, helios_dir)
         assert (helios_dir / "observations" / "hooks" / "default.jsonl").exists()
-        escaped = list(tmp_path.rglob("evil*"))
-        assert escaped == []
-
-    def test_malicious_env_persona_is_rejected(self, helios_dir):
-        _run_handler(
-            "post-tool",
-            {"tool_name": "Read"},
-            helios_dir,
-            extra_env={"HELIOS_PERSONA": "../../etc/passwd"},
-        )
-        assert (helios_dir / "observations" / "hooks" / "default.jsonl").exists()
-
-    @pytest.mark.parametrize(
-        "name",
-        [
-            "developer", "dev_user", "coder-1", "a" * 50,
-            "../../x", "..", ".", "a/b", "", "   ", " developer",
-            "developer ", "a" * 51, "dev.user", "~root",
-        ],
-    )
-    def test_local_validator_agrees_with_package_validator(self, name):
-        """The plugin's stdlib-only _persona.py duplicates
-        helios_mcp.security's persona whitelist rather than importing it
-        (hook scripts run under a bare python3 that may not have
-        helios installed). This pins the two implementations to the
-        same accept/reject decision for every case in P1's own test
-        matrix."""
-        persona_module = _load_persona_module()
-
-        local_result = persona_module.validate_persona_name(name)
-        try:
-            package_result = pkg_validate_persona_name(name)
-        except Exception:
-            package_result = None
-
-        assert local_result == package_result
+        assert list(tmp_path.rglob("evil*")) == []
 
 
 class TestHookHandlerDisable:
@@ -532,7 +502,8 @@ class TestSessionStartContext:
     def _run(self, stdin_data: dict, helios_dir: Path, extra_env: dict | None = None):
         env = os.environ.copy()
         env["HELIOS_DIR"] = str(helios_dir)
-        env.pop("HELIOS_PERSONA", None)
+        for k in ("HELIOS_AGENT", "HELIOS_PROJECT", "CLAUDECODE"):
+            env.pop(k, None)
         env.pop("HELIOS_DISABLE", None)
         if extra_env:
             env.update(extra_env)
@@ -560,12 +531,12 @@ class TestSessionStartContext:
         assert result.returncode == 0
         assert result.stdout == ""
 
-    def test_uses_persona_from_cwd_marker(self, helios_dir, tmp_path):
+    def test_uses_persona_from_project_scope(self, helios_dir, tmp_path):
         (helios_dir / "rendered").mkdir(parents=True)
         (helios_dir / "rendered" / "coder.md").write_text("Coder profile.")
         marker_dir = tmp_path / "proj"
         marker_dir.mkdir()
-        (marker_dir / ".helios-persona").write_text("coder\n")
+        (marker_dir / ".helios.yaml").write_text("version: 1\npersona: coder\n")
         result = self._run({"cwd": str(marker_dir)}, helios_dir)
         assert result.stdout.strip() == "Coder profile."
 
