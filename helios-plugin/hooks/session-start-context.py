@@ -3,7 +3,7 @@
 
 Injects HELIOS_DIR/rendered/<persona>.md into the new session's context,
 written by the MCP server's renderer whenever a profile changes. Runs
-synchronously (hooks.json has no "async" on this entry) because Claude
+synchronously (hooks.json sets `"async": false` on this entry) because Claude
 Code only reads a SessionStart hook's stdout as context if it waits for
 the hook to finish.
 
@@ -15,9 +15,9 @@ rendered markdown directly rather than wrapping it in that envelope.
 
 Silent no-op (no stdout, exit 0) whenever there's nothing to inject:
 a fresh install, an unrendered persona, or a read failure. A session
-start is never delayed or polluted by a missing file this way. Must
-stay fast: this hook blocks session start, no subprocess,
-one file read.
+start is never delayed or polluted by a missing file this way. Invoked
+via ``uvx`` in ``hooks.json`` and must stay fast: this hook blocks session
+start and does no further subprocess work beyond one file read.
 """
 
 import json
