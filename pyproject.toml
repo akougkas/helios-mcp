@@ -53,6 +53,13 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/helios_mcp"]
 
+[tool.hatch.build.targets.sdist]
+exclude = [
+    "/CLAUDE.md",
+    "/.helios-persona",
+    "/uv.lock",
+]
+
 [tool.ruff]
 line-length = 88
 target-version = "py313"
