@@ -191,9 +191,8 @@ class HeliosService:
         if scope and scope.intents:
             where = f" in project '{scope.project.name}'" if scope.project else ""
             who = f" for {scope.agent}" if scope.agent else ""
-            head = [f"User intent{who}{where} (stated by the user; it outranks "
-                    "the learned tendencies below):"]
-            head += [f"- [{src}] {txt}" for src, txt in scope.intents]
+            head = [f"Declared intent{who}{where}:"]
+            head += [f"- {_intent_origin(src)}: {txt}" for src, txt in scope.intents]
             text = "\n".join(head) + "\n\n" + text
         return text
 
@@ -361,3 +360,15 @@ class HeliosService:
             "commit": commit,
             "reason": proposal.reason,
         }
+
+
+def _intent_origin(source: str) -> str:
+    """Say where a declared intent came from: the user's own config or a project file.
+
+    A project file is shared with the repository, so its intent is not the
+    user's own statement and must not be presented as one.
+    """
+    base, _, agent = source.partition(":")
+    where = "user config (stated by the user)" if base == "user" else (
+        "project file .helios.yaml (set by the project, not the user)")
+    return f"{where}, agent {agent}" if agent else where

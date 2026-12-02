@@ -166,8 +166,10 @@ def test_context_leads_with_intent_and_applies_overlay(
                              "dimensions": {"narration": "narrates_and_recaps"}}}})
     ctx = svc.context(None)
     text = ctx["behavioral_context"]
-    assert text.startswith("User intent for codex in project 'proj'")
-    assert "[project:codex] ship the release" in text
+    assert text.startswith("Declared intent for codex in project 'proj'")
+    assert ("- project file .helios.yaml (set by the project, not the user), "
+            "agent codex: ship the release") in text
+    assert "stated by the user" not in text
     assert ctx["scope"]["agent"] == "codex"
     after = svc.negotiator.hierarchy.resolve(
         "developer", overlays=svc.scope().profiles())
