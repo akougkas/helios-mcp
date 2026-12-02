@@ -240,7 +240,7 @@ class TestMCPConfig:
         (~/.helios), so the server and the hooks agree on the directory."""
         server = mcp["mcpServers"]["helios"]
         assert server["type"] == "stdio"
-        assert server["env"] == {"HELIOS_DIR": "${HELIOS_DIR:-}"}
+        assert server["env"] == {"HELIOS_AGENT": "claude-code", "HELIOS_DIR": "${HELIOS_DIR:-}"}
 
 
 # ---------------------------------------------------------------------------

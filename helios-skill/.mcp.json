@@ -5,6 +5,7 @@
       "command": "uvx",
       "args": ["--from", "${HELIOS_SOURCE:-helios-mcp}", "helios-mcp"],
       "env": {
+        "HELIOS_AGENT": "claude-code",
         "HELIOS_DIR": "${HELIOS_DIR:-}"
       }
     }

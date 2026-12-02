@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-02)
+
+- Helios is back as `helios-mcp` (repo `akougkas/helios-mcp`): the PanMind
+  rename and retirement are undone. Module `helios_mcp`, CLI `helios-mcp`,
+  MCP server and skill `helios`, `HELIOS_*` variables and `~/.helios`.
+- Per-project and per-agent scopes: `HELIOS_DIR/config.yaml` and
+  `<project>/.helios.yaml` set the persona, the user's intent and dimension
+  overlays, with `agents.<id>` entries selected by `HELIOS_AGENT`. New
+  `get_scope` tool; `get_behavioral_context` takes `agent` and returns the
+  scope; `helios-mcp scope show|set`.
+- Host guides for Claude Code, Codex, Copilot CLI and PanCode, proven by
+  scratch-home integration tests.
+- Dependencies upgraded (click 8.5, pydantic 2.14, ruff 0.17, mypy 2.4).
 
 - The MCP server moved from FastMCP to the `mcp` 2.x SDK. It serves the
   2026-07-28 protocol (stateless, `server/discover`) beside the `initialize`
@@ -15,20 +27,20 @@
 - `observe_interaction` is marked destructive: a silent auto-accept rewrites
   the user profile, git-commits it and re-renders `rendered/<persona>.md`.
 - `import_profile` reads only regular files of at most 256 KiB inside the
-  import root (`PANMIND_IMPORT_ROOT`, else the launch directory), refuses
+  import root (`HELIOS_IMPORT_ROOT`, else the launch directory), refuses
   traversal and symlink escapes, and returns relative paths.
 - `negotiate_update` without a `decision` asks the user through form
   elicitation when the client supports it (`input_required` on 2026-07-28,
   `elicitation/create` before). The request state is sealed, bound to the
   call's arguments, expires after five minutes and is single-use. Declining
   or cancelling changes nothing.
-- The `panmind` and `panmind-observer` skills are served over MCP as
+- The `helios` and `helios-observer` skills are served over MCP as
   `skill://` resources and through the `io.modelcontextprotocol/skills`
-  extension. `src/panmind/skills/` is their one source; the plugin and
+  extension. `src/helios_mcp/skills/` is their one source; the plugin and
   standalone copies are checked against it.
 - File locks and git calls give up after 30 seconds instead of hanging.
-- `.mcp.json` declares `"type": "stdio"` and passes `PANMIND_DIR` through; an
-  empty `PANMIND_DIR` means the default `~/.panmind`.
+- `.mcp.json` declares `"type": "stdio"` and passes `HELIOS_DIR` through; an
+  empty `HELIOS_DIR` means the default `~/.helios`.
 - Added `server.json` for the MCP registry.
 
 ## 0.5.0

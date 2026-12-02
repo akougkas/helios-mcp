@@ -112,24 +112,53 @@ thresholds live in `drift.DriftConfig` and are documented in
 The server ([`src/helios_mcp/server.py`](src/helios_mcp/server.py)) is built on the
 `mcp` 2.x SDK. It serves the 2026-07-28 protocol (stateless, `server/discover`)
 next to the `initialize` handshake of 2024-11-05 through 2025-11-25, and
-exposes exactly **7 tools**. Every tool publishes an input schema with bounds,
+exposes exactly **8 tools**. Every tool publishes an input schema with bounds,
 an output schema, a title and behavior hints. A failure comes back as an
 `isError: true` result with a hint, not as a `status` field.
 
 | Tool | Parameters | What it does |
 |---|---|---|
 | `list_personas` | `cursor`, `limit` | Lists persona names under `HELIOS_DIR/personas`, sorted, a page at a time (`next_cursor`). |
-| `get_behavioral_context` | `persona_name`, `model` | Resolves the 4-level hierarchy for the persona and renders it as system-prompt text. |
+| `get_behavioral_context` | `persona_name`, `model`, `agent` | Resolves the hierarchy for the persona, applies the declared scope for the calling agent in this project, and renders it as system-prompt text led by the user's stated intent. Returns the scope it used. |
+| `get_scope` | `agent` | Shows the declared scope for the agent in this project: the persona it selects, the intents and the overlay layers, from `HELIOS_DIR/config.yaml` and the project's `.helios.yaml`. |
 | `observe_interaction` | `persona_name`, `messages`, `session_id` | Turns conversation messages into observations, appends them to the persona's ledger, re-renders `rendered/<persona>.md` and reports current drift. A confident, small drift is accepted silently, which rewrites the user profile and git-commits it, so the tool is marked destructive. |
 | `get_drift_report` | `persona_name` | Computes endorsed drift against the declared profile: a natural-language summary, per-dimension detail, fingerprint diagnostics, and the id of any pending proposal with its tier (suggestion/strong). |
 | `negotiate_update` | `proposal_id`, `decision` (`accept`/`reject`), `persona_name`, `reason`, `accepted_dimensions` | Accepts a proposal by id (writes the persona's user-level YAML and git-commits it) or records a rejection with a per-dimension cooldown. Without `decision`, a client that supports form elicitation asks the user (accept or reject, and which dimensions); declining or cancelling the form changes nothing. |
 | `import_profile` | `source_path`, `persona_name` | Parses a personality file (e.g. `CLAUDE.md`) and creates a new persona with projected distributions. `source_path` must resolve, symlinks included, to a regular file of at most 256 KiB inside the import root: `HELIOS_IMPORT_ROOT` when set, else the directory the server started in. Results carry the source file name and a path relative to `HELIOS_DIR`. |
 | `export_profile` | `persona_name`, `format` (`yaml`/`json`/`soulspec`), `dimensions` | Exports a resolved profile, optionally filtered to specific dimensions. |
 
-The server also offers its two skills (`helios-mcp` and `helios-observer`) over
+The server also offers its two skills (`helios` and `helios-observer`) over
 MCP: as `skill://` resources in every protocol era, and through the
 `io.modelcontextprotocol/skills` extension (`skills/list`, `skills/get`) on
 2026-07-28 connections.
+
+## Per project, per agent
+
+One Helios directory serves every agent you use. A user says what they want in
+two optional files that share one schema: `HELIOS_DIR/config.yaml` for their
+own defaults and `<project>/.helios.yaml` for one project, each with optional
+`agents.<id>` entries. A scope picks the persona, states the user's intent and
+overlays dimensions; precedence runs user, user agent, project, project agent.
+Scopes are declared, never learned: observation and negotiation keep working
+on the persona underneath. See [`docs/configuration.md`](docs/configuration.md).
+
+```yaml
+# .helios.yaml
+version: 1
+persona: developer
+intent: "Preserve the public CLI and MCP schema."
+agents:
+  codex: {intent: "Small diffs, run the tests.", dimensions: {narration: silent_action}}
+```
+
+### Hosts
+
+The same server runs in each host over stdio; each config sets `HELIOS_AGENT`:
+
+- Claude Code: [`docs/hosts/claude-code.md`](docs/hosts/claude-code.md) (plugin or `.mcp.json`)
+- Codex: [`docs/hosts/codex.md`](docs/hosts/codex.md) (`config.toml` `[mcp_servers.helios]`)
+- Copilot CLI: [`docs/hosts/copilot.md`](docs/hosts/copilot.md) (`mcp-config.json`)
+- PanCode: [`docs/hosts/pancode.md`](docs/hosts/pancode.md) (`mcp.yaml`)
 
 ## Delivery
 
@@ -153,8 +182,8 @@ The package also installs a console script: `helios-mcp = helios_mcp.cli:main`.
 
 ## Install and run
 
-Requires Python ≥ 3.13, managed with [uv](https://docs.astral.sh/uv/). Not on
-PyPI yet, so install from a local checkout.
+Requires Python ≥ 3.13, managed with [uv](https://docs.astral.sh/uv/). Install from PyPI with `uvx helios-mcp` once 0.6.0 is published, or from a
+local checkout:
 
 ```bash
 git clone https://github.com/akougkas/helios-mcp
@@ -172,11 +201,11 @@ imports the active `CLAUDE.md` and output style into a persona's user level
 as the authoritative starting profile and sets it as the default.
 
 Both delivery surfaces below ship a `.mcp.json` that resolves the server via
-`uvx --from "${HELIOS_SOURCE:-helios-mcp}" helios`. Point `HELIOS_SOURCE`
+`uvx --from "${HELIOS_SOURCE:-helios-mcp}" helios-mcp`. Point `HELIOS_SOURCE`
 at a local checkout to use it before it's published:
 
 ```bash
-export HELIOS_SOURCE=/path/to/helios
+export HELIOS_SOURCE=/path/to/helios-mcp
 ```
 
 ### CLI
@@ -193,6 +222,8 @@ uv run helios-mcp persona default [name]    # show, or set, the default persona
 uv run helios-mcp render [persona]          # write rendered/<persona>.md (SessionStart context)
 uv run helios-mcp export <persona> --format yaml|json|soulspec
 uv run helios-mcp import <path> --persona NAME
+uv run helios-mcp scope show [--agent ID] [--project DIR] [--context]
+uv run helios-mcp scope set (--project DIR | --user) [--agent ID] [--persona P] [--intent TEXT]
 uv run helios-mcp ingest --persona NAME --session-id ID --transcript PATH [--final]
                                           # internal: labels a transcript into the ledger, run by the plugin's hooks
 ```
@@ -202,6 +233,8 @@ uv run helios-mcp ingest --persona NAME --session-id ID --transcript PATH [--fin
 | Variable | Effect |
 |---|---|
 | `HELIOS_DIR` | Where profiles, the ledger and proposals live. Default `~/.helios`. |
+| `HELIOS_AGENT` | The calling agent (`claude-code`, `codex`, `copilot`, `pancode` or any id): selects `agents.<id>` entries in scope files. Each host's MCP config sets it; `CLAUDECODE=1` implies `claude-code`. |
+| `HELIOS_PROJECT` | The project whose `.helios.yaml` applies. Default: the nearest `.helios.yaml` at or above the launch directory. |
 | `HELIOS_SOURCE` | Local checkout path for `uvx --from`, so the plugin's `.mcp.json` can run an unpublished build. |
 | `HELIOS_LLM` | Set to `0` to skip the Haiku batch labeler; heuristic labels stay authoritative. Same as `llm: false` in `HELIOS_DIR/config.yaml`. |
 | `HELIOS_PERSONA` | Overrides persona resolution in the plugin's hooks, ahead of a `.helios-persona` file or the stored default. |
@@ -216,9 +249,10 @@ extensive test suite (see the [CI workflow](.github/workflows/ci.yml) for the
 current pass/fail state, since a hardcoded count in prose goes stale). Hook
 capture, transcript labeling, declared-artifact import, per-model fingerprint
 tracking, and plugin packaging are wired end to end and have run against the
-founder's own real session history. The package is at `0.5.0` and
-classified as beta: it's not yet on PyPI or the Anthropic plugin marketplace,
-and long-running, ongoing dogfooding is still open.
+founder's own real session history. The package is at `0.6.0` and
+classified as beta. Per-project and per-agent scopes are new in 0.6.0, and
+each host guide under `docs/hosts/` is checked by an integration test on a
+scratch home.
 
 ## Development
 

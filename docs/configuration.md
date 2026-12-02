@@ -48,8 +48,9 @@ Fields (all optional except `version: 1`):
 - `version`: schema version, currently `1`.
 - `persona`: base persona name to activate (for example `developer`, `researcher`, `writer`).
 - `intent`: plain-text statement of user intent for this scope or agent.
-- `weight`: blend weight (default `0.5`) applied when mixing this scope's `dimensions` into the resolved profile.
-- `dimensions`: partial map of `{<dimension>: {<state>: <probability>}}` overriding or blending specific behavioral dimensions.
+- `weight`: the share of the level below that this layer keeps, in [0, 1] (default `0.5`). `0` makes the layer's `dimensions` authoritative; `1` leaves the profile unchanged.
+- `dimensions`: partial map of `{<dimension>: <state>}` or `{<dimension>: {<state>: <weight>}}`. A bare state means that state strongly preferred (0.8, the rest shared). Weights need not sum to 1: they are normalized, unlisted states get none, and every state is then lifted to the probability floor. Unknown dimensions or states are errors that name the valid ones.
+- `intent`: at most 2000 characters. Intents lead the behavioral context the agent receives, tagged with their source (`[project:codex]`).
 - `agents`: map of `{<agent_id>: {persona, intent, weight, dimensions}}` for agent-specific overlays.
 
 ## Precedence and merging
@@ -63,6 +64,21 @@ user < user.agents[a] < project < project.agents[a]
 - **Persona**: the most specific declared `persona` wins.
 - **Intents**: all declared `intent` entries across active layers are preserved and listed in order.
 - **Dimensions**: each active layer's `dimensions` blends into the resolved distribution using its `weight`.
+
+## Inspecting and editing a scope
+
+```bash
+helios-mcp scope show --agent codex --project .            # resolved scope as JSON
+helios-mcp scope show --agent codex --project . --context  # plus the context text
+helios-mcp scope set --project . --agent codex --persona researcher --intent "Cite sources."
+helios-mcp scope set --user --intent "Be candid."
+```
+
+Over MCP, `get_scope` returns the same summary, and `get_behavioral_context` takes an optional `agent` and returns the scope it used. Results name the project by its directory name, never its path.
+
+The project is `HELIOS_PROJECT` when set, else the nearest `.helios.yaml` at or above the directory the host launched the server in. Set `HELIOS_PROJECT` in a host's MCP config when that host launches servers outside the project.
+
+`HELIOS_DIR/config.yaml` also carries `llm: false` (see the README); the scope reader ignores that key.
 
 ## Declared, never learned
 

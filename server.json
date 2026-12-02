@@ -3,7 +3,7 @@
   "name": "io.github.akougkas/helios-mcp",
   "title": "Helios",
   "description": "Learns an agent's working style from observed sessions and proposes profile updates you approve.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "repository": {
     "url": "https://github.com/akougkas/helios-mcp",
     "source": "github"
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "helios-mcp",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
