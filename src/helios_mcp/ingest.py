@@ -118,6 +118,9 @@ def ingest_session(
     *,
     final: bool = False,
     client: LLMClient | None = None,
+    agent: str | None = None,
+    project: str | None = None,
+    scope_key: str | None = None,
 ) -> int:
     """Append observations for a session transcript. Returns the new row count.
 
@@ -125,6 +128,10 @@ def ingest_session(
     labeler runs only when ``final`` is set, using ``client`` or the default
     client when labeling is enabled. Turns that already have a row from a
     source are not classified again, so a Stop costs about one parse.
+
+    Rows carry ``agent`` and ``project``. They go to the global aggregate and,
+    with ``scope_key``, also to that scope's own ledger, so the scope's drift
+    sees only its own sessions. Returns the rows added to the aggregate.
     """
     session = parse_transcript(Path(transcript_path), session_id)
     turns = [t for t in _settled(session.turns, final) if t.turn_id]
@@ -159,7 +166,11 @@ def ingest_session(
                     llm_observation(persona, session_id, turn, label)
                 )
 
-    return store.append(observations)
+    tagged = [replace(o, agent=agent, project=project) for o in observations]
+    added = store.append(tagged)
+    if scope_key and scope_key != persona:
+        store.append([replace(o, persona=scope_key) for o in tagged])
+    return added
 
 
 # ---------------------------------------------------------------------------

@@ -275,9 +275,12 @@ class HeliosService:
         ingest = _ingest_module()
         if ingest is None:
             raise RuntimeError("the ingest pipeline (helios_mcp.ingest) is missing")
+        key = self.key(persona)
         added = int(ingest.ingest_session(
-            self.helios_dir, persona, transcript, session_id, final=final))
-        return self._observe_report(persona, added, self._evaluate(persona))
+            self.helios_dir, persona, transcript, session_id, final=final,
+            agent=self.agent, project=self.project.name if self.project else None,
+            scope_key=key))
+        return self._observe_report(persona, added, self._evaluate(persona, key))
 
     # -- drift and negotiation -----------------------------------------
 

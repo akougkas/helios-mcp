@@ -115,3 +115,53 @@ def test_scope_key_is_valid_name_and_distinct() -> None:
             scope_key("p", "a", "a"), scope_key("q", "a", None)}
     assert len(keys) == 4
     assert len(scope_key("x" * 50, "a", "my project!")) <= 50
+
+
+def test_ingest_is_scoped_like_record(tmp_path: Path) -> None:
+    from .test_ingest import _verbose_session_with_corrections
+
+    path = _verbose_session_with_corrections(4).write(tmp_path / "s.jsonl")
+    a = _svc(tmp_path, "claude-code", "alpha")
+    b = _svc(tmp_path, "codex", "beta")
+    a.ingest(PERSONA, path, "s1", final=False)
+    ka, kb = a.key(PERSONA), b.key(PERSONA)
+    assert ka and kb
+    n = _ledger_count(tmp_path, PERSONA)
+    assert n > 0
+    assert _ledger_count(tmp_path, ka) == n
+    assert _ledger_count(tmp_path, kb) == 0
+    rows = list(ObservationStore(tmp_path / "h").iter(PERSONA))
+    assert {(r.agent, r.project) for r in rows} == {("claude-code", "alpha")}
+    # Repeating the ingest adds nothing anywhere.
+    a.ingest(PERSONA, path, "s1", final=False)
+    assert _ledger_count(tmp_path, PERSONA) == n
+    assert _ledger_count(tmp_path, ka) == n
+    assert b.drift_report(PERSONA)["turns"] == 0
+
+
+def test_same_named_clones_learn_apart(tmp_path: Path) -> None:
+    one = tmp_path / "one" / "api"
+    two = tmp_path / "two" / "api"
+    one.mkdir(parents=True)
+    two.mkdir(parents=True)
+    a = HeliosService(tmp_path / "h", project=one)
+    b = HeliosService(tmp_path / "h", project=two)
+    assert a.key(PERSONA) != b.key(PERSONA)
+
+
+def test_export_and_render_show_scoped_accept(tmp_path: Path) -> None:
+    a = _svc(tmp_path, None, "alpha")
+    glob = _svc(tmp_path, None, None)
+    key = a.key(PERSONA)
+    assert key
+    declared = glob.negotiator.declared(PERSONA)["narration"]
+    target = {st: (0.94 if st == "silent_action" else 0.06 / (len(declared) - 1))
+              for st in declared}
+    before = a.export_profile(PERSONA)["dimensions"]
+    rendered_before = a.render(PERSONA).read_text()
+    proposal = a.negotiator.proposals.create(
+        key, {"narration": ProposedChange(declared, target, 0.5, 0.99)}, 1)
+    a.accept(PERSONA, proposal.id)
+    assert a.export_profile(PERSONA)["dimensions"] != before
+    assert glob.export_profile(PERSONA)["dimensions"] == before
+    assert a.render(PERSONA).read_text() != rendered_before
