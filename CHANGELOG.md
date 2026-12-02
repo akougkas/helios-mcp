@@ -4,11 +4,12 @@
 
 - Upgrading from `panmind` 0.5.0: your data lives in `~/.panmind` (or the
   `PANMIND_DIR` you set), and Helios now reads `~/.helios` (or `HELIOS_DIR`).
-  Nothing moves it for you. With no Helios server running, move it by hand:
-  `mv ~/.panmind ~/.helios`, rename any `PANMIND_*` variables in your shell and
-  MCP host configs to `HELIOS_*`, and replace the `panmind` server entry with
-  the `helios` one from `docs/hosts/`. The directory is a git repository, so
-  its history comes along.
+  Nothing moves it for you. Before your first Helios launch (when `~/.helios`
+  does not exist yet; otherwise `mv` nests `~/.panmind` inside it), move it by
+  hand: `mv ~/.panmind ~/.helios`, rename any `PANMIND_*` variables in your
+  shell and MCP host configs to `HELIOS_*`, and replace the `panmind` server
+  entry with the `helios` one from `docs/hosts/`. The directory is a git
+  repository, so its history comes along.
 - Helios is back as `helios-mcp` (repo `akougkas/helios-mcp`): the PanMind
   rename and retirement are undone. Module `helios_mcp`, CLI `helios-mcp`,
   MCP server and skill `helios`, `HELIOS_*` variables and `~/.helios`.
