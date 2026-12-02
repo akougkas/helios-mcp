@@ -255,40 +255,42 @@ def resolve(helios_dir: Path, agent: str | None = None,
 def write_entry(path: Path, agent: str | None, *, persona: str | None = None,
                 intent: str | None = None) -> None:
     """Set ``persona`` and ``intent`` at the top of ``path`` or under ``agent``."""
-    from .atomic_ops import atomic_write_yaml
+    from .atomic_ops import atomic_write_yaml, helios_lock
 
     source = "user" if path.name == USER_CONFIG else "project"
-    data: dict[str, Any] = {}
-    if path.is_file():
-        try:
-            loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except yaml.YAMLError as exc:
-            raise ScopeError(f"{source}: invalid YAML: {exc}") from exc
-        if loaded is not None:
-            if not isinstance(loaded, dict):
-                raise ScopeError(f"{source}: top level must be a mapping")
-            data = loaded
-    data.setdefault("version", SCHEMA)
-    target = data
-    if agent:
-        agent_key = validate_persona_name(agent)
-        agents = data.get("agents")
-        if agents is None:
-            agents = {}
-            data["agents"] = agents
-        elif not isinstance(agents, dict):
-            raise ScopeError(f"{source}.agents must be a mapping")
-        existing = agents.get(agent_key)
-        if existing is None:
-            existing = {}
-            agents[agent_key] = existing
-        elif not isinstance(existing, dict):
-            raise ScopeError(f"{source}.agents.{agent_key} must be a mapping")
-        target = existing
-    if persona is not None:
-        target["persona"] = validate_persona_name(persona)
-    if intent is not None:
-        target["intent"] = intent
-    # Validate through the loader rules before writing.
-    _validate_data(data, source, all_agents=True)
-    atomic_write_yaml(path, data)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with helios_lock(path.parent):
+        data: dict[str, Any] = {}
+        if path.is_file():
+            try:
+                loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+            except yaml.YAMLError as exc:
+                raise ScopeError(f"{source}: invalid YAML: {exc}") from exc
+            if loaded is not None:
+                if not isinstance(loaded, dict):
+                    raise ScopeError(f"{source}: top level must be a mapping")
+                data = loaded
+        data.setdefault("version", SCHEMA)
+        target = data
+        if agent:
+            agent_key = validate_persona_name(agent)
+            agents = data.get("agents")
+            if agents is None:
+                agents = {}
+                data["agents"] = agents
+            elif not isinstance(agents, dict):
+                raise ScopeError(f"{source}.agents must be a mapping")
+            existing = agents.get(agent_key)
+            if existing is None:
+                existing = {}
+                agents[agent_key] = existing
+            elif not isinstance(existing, dict):
+                raise ScopeError(f"{source}.agents.{agent_key} must be a mapping")
+            target = existing
+        if persona is not None:
+            target["persona"] = validate_persona_name(persona)
+        if intent is not None:
+            target["intent"] = intent
+        # Validate through the loader rules before writing.
+        _validate_data(data, source, all_agents=True)
+        atomic_write_yaml(path, data)

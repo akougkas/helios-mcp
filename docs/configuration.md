@@ -74,6 +74,8 @@ helios-mcp scope set --project . --agent codex --persona researcher --intent "Ci
 helios-mcp scope set --user --intent "Be candid."
 ```
 
+`helios-mcp scope set` rewrites the YAML file atomically under a lock and does not preserve YAML comments.
+
 Over MCP, `get_scope` returns the same summary, and `get_behavioral_context` takes an optional `agent` and returns the scope it used. Results name the project by its directory name, never its path.
 
 The project is `HELIOS_PROJECT` when set, else the nearest `.helios.yaml` at or above the directory the host launched the server in. Set `HELIOS_PROJECT` in a host's MCP config when that host launches servers outside the project.
