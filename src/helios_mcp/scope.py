@@ -201,6 +201,30 @@ def _layer(raw: Mapping[str, Any], source: str, keys: set[str]) -> Layer:
                  dimensions=_distributions(raw.get("dimensions"), source))
 
 
+def _validate_data(data: Any, source: str, *,
+                   all_agents: bool = False) -> tuple[Layer, dict[str, Any]]:
+    """Validate parsed YAML mapping ``data`` for ``source``."""
+    if not isinstance(data, dict):
+        raise ScopeError(f"{source}: top level must be a mapping")
+    version = data.get("version", SCHEMA)
+    if version != SCHEMA:
+        raise ScopeError(f"{source}: unsupported version {version!r}")
+    agents = data.get("agents")
+    if agents is None:
+        agents = {}
+    elif not isinstance(agents, dict):
+        raise ScopeError(f"{source}.agents must be a mapping")
+    base = {k: v for k, v in data.items()
+            if source != "user" or k not in _USER_EXTRA}
+    base_layer = _layer(base, source, _KEYS)
+    if all_agents:
+        for name, entry in agents.items():
+            if entry is not None and not isinstance(entry, dict):
+                raise ScopeError(f"{source}.agents.{name} must be a mapping")
+            _layer(entry or {}, f"{source}:{name}", _AGENT_KEYS)
+    return base_layer, agents
+
+
 def load_file(path: Path, source: str,
               agent: str | None) -> list[Layer]:
     """The layers ``path`` declares for ``agent``: its base, then its agent entry."""
@@ -210,17 +234,8 @@ def load_file(path: Path, source: str,
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:
         raise ScopeError(f"{source}: invalid YAML: {exc}") from exc
-    if not isinstance(data, dict):
-        raise ScopeError(f"{source}: top level must be a mapping")
-    version = data.get("version", SCHEMA)
-    if version != SCHEMA:
-        raise ScopeError(f"{source}: unsupported version {version!r}")
-    agents = data.get("agents") or {}
-    if not isinstance(agents, dict):
-        raise ScopeError(f"{source}.agents must be a mapping")
-    base = {k: v for k, v in data.items()
-            if source != "user" or k not in _USER_EXTRA}
-    layers = [_layer(base, source, _KEYS)]
+    base_layer, agents = _validate_data(data, source)
+    layers = [base_layer]
     if agent and agent in agents:
         entry = agents[agent] or {}
         if not isinstance(entry, dict):
@@ -242,21 +257,38 @@ def write_entry(path: Path, agent: str | None, *, persona: str | None = None,
     """Set ``persona`` and ``intent`` at the top of ``path`` or under ``agent``."""
     from .atomic_ops import atomic_write_yaml
 
+    source = "user" if path.name == USER_CONFIG else "project"
     data: dict[str, Any] = {}
     if path.is_file():
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        try:
+            loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except yaml.YAMLError as exc:
+            raise ScopeError(f"{source}: invalid YAML: {exc}") from exc
+        if loaded is not None:
+            if not isinstance(loaded, dict):
+                raise ScopeError(f"{source}: top level must be a mapping")
+            data = loaded
     data.setdefault("version", SCHEMA)
     target = data
     if agent:
-        target = data.setdefault("agents", {}).setdefault(
-            validate_persona_name(agent), {})
+        agent_key = validate_persona_name(agent)
+        agents = data.get("agents")
+        if agents is None:
+            agents = {}
+            data["agents"] = agents
+        elif not isinstance(agents, dict):
+            raise ScopeError(f"{source}.agents must be a mapping")
+        existing = agents.get(agent_key)
+        if existing is None:
+            existing = {}
+            agents[agent_key] = existing
+        elif not isinstance(existing, dict):
+            raise ScopeError(f"{source}.agents.{agent_key} must be a mapping")
+        target = existing
     if persona is not None:
         target["persona"] = validate_persona_name(persona)
     if intent is not None:
         target["intent"] = intent
-    # Validate before writing: a bad entry must not land on disk.
-    top = {k: v for k, v in data.items() if k not in _USER_EXTRA}
-    _layer(top, path.name, _KEYS)
-    for name, entry in (data.get("agents") or {}).items():
-        _layer(entry or {}, f"{path.name}:{name}", _AGENT_KEYS)
+    # Validate through the loader rules before writing.
+    _validate_data(data, source, all_agents=True)
     atomic_write_yaml(path, data)
