@@ -13,7 +13,6 @@
 - Host guides for Claude Code, Codex, Copilot CLI and PanCode, proven by
   scratch-home integration tests.
 - Dependencies upgraded (click 8.5, pydantic 2.14, ruff 0.17, mypy 2.4).
-
 - The MCP server moved from FastMCP to the `mcp` 2.x SDK. It serves the
   2026-07-28 protocol (stateless, `server/discover`) beside the `initialize`
   handshake of 2024-11-05 through 2025-11-25, publishes tool listings as
@@ -39,8 +38,9 @@
   extension. `src/helios_mcp/skills/` is their one source; the plugin and
   standalone copies are checked against it.
 - File locks and git calls give up after 30 seconds instead of hanging.
-- `.mcp.json` declares `"type": "stdio"` and passes `HELIOS_DIR` through; an
-  empty `HELIOS_DIR` means the default `~/.helios`.
+- `.mcp.json` declares `"type": "stdio"`, sets `HELIOS_AGENT=claude-code` and
+  passes `HELIOS_DIR` through; an empty `HELIOS_DIR` means the default
+  `~/.helios`.
 - Added `server.json` for the MCP registry.
 
 ## 0.5.0
