@@ -542,7 +542,7 @@ async def create_server(helios_dir: Path | None = None,
                             "get_drift_report.")
         with _errors("negotiate_update"):
             persona = service.persona(persona_name or None)
-            proposal = service.negotiator.proposals.get(persona, proposal_id)
+            proposal = service.find_proposal(persona, proposal_id)
         if proposal is None or proposal.status != "pending":
             state = "unknown" if proposal is None else proposal.status
             raise ToolError(f"proposal {proposal_id} for persona '{persona}' is "

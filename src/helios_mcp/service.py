@@ -8,6 +8,7 @@ persona's resolved profile may have changed.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -129,6 +130,28 @@ class HeliosService:
         who = validate_persona_name(agent) if agent else self.agent
         return scopes.resolve(self.helios_dir, who, self.project)
 
+    def key(self, persona: str, agent: str | None = None) -> str | None:
+        """Storage key of the caller's scope for ``persona``, or None when the
+        caller has neither agent nor project (the global persona itself)."""
+        who = validate_persona_name(agent) if agent else self.agent
+        name = self.project.name if self.project else None
+        key = scopes.scope_key(persona, who, name)
+        return None if key == persona else key
+
+    def _proposal_key(self, persona: str, proposal_id: str,
+                      agent: str | None) -> str | None:
+        """The scope key holding ``proposal_id``, else None for the global one."""
+        key = self.key(persona, agent)
+        if key and self.negotiator.proposals.get(key, proposal_id) is not None:
+            return key
+        return None
+
+    def find_proposal(self, persona: str, proposal_id: str,
+                      agent: str | None = None) -> Any:
+        """The proposal ``proposal_id``, in the caller's scope or else global."""
+        key = self._proposal_key(persona, proposal_id, agent)
+        return self.negotiator.proposals.get(key or persona, proposal_id)
+
     # -- personas ------------------------------------------------------
 
     def persona(self, name: str | None, agent: str | None = None) -> str:
@@ -165,9 +188,10 @@ class HeliosService:
                 agent: str | None = None) -> dict[str, Any]:
         scope = self.scope(agent)
         persona = self.persona(name, agent)
+        key = self.key(persona, agent)
         profile = self.negotiator.hierarchy.resolve(
-            persona, overlays=scope.profiles())
-        evidence = self.negotiator.evidence(persona)
+            persona, overlays=scope.profiles(), learned=key)
+        evidence = self.negotiator.evidence(persona, key)
         return {
             "persona": persona,
             "behavioral_context": self.render_text(persona, model, evidence, scope),
@@ -183,10 +207,14 @@ class HeliosService:
         when it is unknown, for the most observed models. With ``scope``, the
         user's stated intent leads and its overlays shape the profile."""
         persona = self.persona(name)
+        key = (scopes.scope_key(persona, scope.agent,
+                                scope.project.name if scope.project else None)
+               if scope else None)
+        key = None if key == persona else key
         profile = self.negotiator.hierarchy.resolve(
-            persona, overlays=scope.profiles() if scope else ())
+            persona, overlays=scope.profiles() if scope else (), learned=key)
         fingerprints = [(m, a) for m, _, a in
-                        self.negotiator.model_fingerprints(persona, evidence)]
+                        self.negotiator.model_fingerprints(persona, evidence, key)]
         text = BehavioralRenderer().render(profile, persona, fingerprints, model)
         if scope and scope.intents:
             where = f" in project '{scope.project.name}'" if scope.project else ""
@@ -210,23 +238,35 @@ class HeliosService:
     # -- observation ---------------------------------------------------
 
     def record(self, observations: list[TurnObservation],
-               name: str | None) -> ObserveReport:
+               name: str | None, agent: str | None = None) -> ObserveReport:
+        """Record observations under the caller's scope and in the global
+        aggregate. Each row carries its scope (agent id, project name)."""
         persona = self.persona(name)
         strays = {o.persona for o in observations} - {persona}
         if strays:
             raise ValueError(f"observations for other personas: {sorted(strays)}")
-        added = self.ledger.append(observations)
-        return self._observe_report(persona, added, self._evaluate(persona))
+        who = validate_persona_name(agent) if agent else self.agent
+        project = self.project.name if self.project else None
+        key = self.key(persona, agent)
+        tagged = [replace(o, agent=who, project=project) for o in observations]
+        # The aggregate gets every row; the scope's own ledger only its rows.
+        aggregate = self.ledger.append(tagged)
+        if key is None:
+            return self._observe_report(persona, aggregate,
+                                        self._evaluate(persona))
+        added = self.ledger.append([replace(o, persona=key) for o in tagged])
+        return self._observe_report(persona, added, self._evaluate(persona, key))
 
     def observe_messages(self, name: str | None, messages: list[dict[str, Any]],
-                         session_id: str | None = None) -> ObserveReport:
+                         session_id: str | None = None,
+                         agent: str | None = None) -> ObserveReport:
         persona = self.persona(name)
         ingest = _ingest_module()
         if ingest is None:
             raise RuntimeError("the ingest pipeline (helios_mcp.ingest) is missing")
         observations = ingest.observations_from_messages(
             persona=persona, messages=messages, session_id=session_id)
-        return self.record(list(observations), persona)
+        return self.record(list(observations), persona, agent)
 
     def ingest(self, name: str | None, transcript: Path, session_id: str,
                final: bool = False) -> ObserveReport:
@@ -240,13 +280,15 @@ class HeliosService:
 
     # -- drift and negotiation -----------------------------------------
 
-    def drift_report(self, name: str | None) -> DriftReport:
+    def drift_report(self, name: str | None,
+                     agent: str | None = None) -> DriftReport:
         """Current endorsed drift, fingerprint diagnostics and the pending proposal.
 
         Does not auto-accept, so reading a report never changes the profile.
         """
         persona = self.persona(name)
-        evaluation = self.negotiator.evaluate(persona, auto_accept=False)
+        key = self.key(persona, agent)
+        evaluation = self.negotiator.evaluate(persona, auto_accept=False, key=key)
         summary, per_dim = describe(evaluation)
         return {
             "persona": persona,
@@ -261,20 +303,26 @@ class HeliosService:
             "fingerprint": _dimension_reports(evaluation.fingerprint),
             "auto_accepted": evaluation.auto_accepted,
             "cooling_down": evaluation.cooling_down,
-            "explicit_only": list(self.negotiator.explicit_only(persona)),
+            "explicit_only": list(self.negotiator.explicit_only(persona, key)),
         }
 
     def accept(self, name: str | None, proposal_id: str,
-               dimensions: list[str] | None = None) -> DecisionReport:
+               dimensions: list[str] | None = None,
+               agent: str | None = None) -> DecisionReport:
         persona = self.persona(name)
-        decision = self.negotiator.accept(persona, proposal_id, dimensions)
+        decision = self.negotiator.accept(
+            persona, proposal_id, dimensions,
+            key=self._proposal_key(persona, proposal_id, agent))
         self.render(persona)
         return self._decision_report(persona, decision.proposal, decision.commit)
 
     def reject(self, name: str | None, proposal_id: str, reason: str = "",
-               dimensions: list[str] | None = None) -> DecisionReport:
+               dimensions: list[str] | None = None,
+               agent: str | None = None) -> DecisionReport:
         persona = self.persona(name)
-        decision = self.negotiator.reject(persona, proposal_id, reason, dimensions)
+        decision = self.negotiator.reject(
+            persona, proposal_id, reason, dimensions,
+            key=self._proposal_key(persona, proposal_id, agent))
         return self._decision_report(persona, decision.proposal, decision.commit)
 
     # -- import and export ---------------------------------------------
@@ -329,10 +377,12 @@ class HeliosService:
 
     # ------------------------------------------------------------------
 
-    def _evaluate(self, persona: str) -> Evaluation:
-        evaluation = self.negotiator.evaluate(persona)
+    def _evaluate(self, persona: str, key: str | None = None) -> Evaluation:
+        evaluation = self.negotiator.evaluate(persona, key=key)
         # New turns move the per-model fingerprints even when the profile holds.
-        self.render(persona, evaluation.evidence)
+        # The hook file is the global persona's, so it is built from the
+        # aggregate ledger, not the scope's.
+        self.render(persona, evaluation.evidence if key is None else None)
         return evaluation
 
     @staticmethod

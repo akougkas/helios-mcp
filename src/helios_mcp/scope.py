@@ -30,6 +30,8 @@ so observing turns in one project never rewrites another project's overlay.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import os
 from collections.abc import Mapping
@@ -112,6 +114,22 @@ class Scope:
                         "weight": la.weight,
                         "dimensions": sorted(la.dimensions)} for la in self.layers],
         }
+
+
+def scope_key(persona: str, agent: str | None = None,
+              project: str | None = None) -> str:
+    """The storage name for ``persona`` learned in one agent and project.
+
+    With neither, it is ``persona`` itself, so unscoped data keeps loading as
+    the global aggregate. Otherwise a short digest of the three, so the name
+    is a valid persona name whatever the project is called. ``project`` is
+    the project name, never a path.
+    """
+    if not agent and not project:
+        return persona
+    digest = hashlib.sha256(
+        json.dumps([persona, agent, project]).encode()).hexdigest()[:16]
+    return f"{persona[:28]}-s-{digest}"
 
 
 def detect_agent(env: Mapping[str, str] | None = None) -> str | None:

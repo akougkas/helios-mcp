@@ -43,6 +43,7 @@ class IdentityHierarchy:
     def resolve(
         self, persona_name: str, include_session: bool = True,
         overlays: Sequence[BehavioralProfile] = (),
+        learned: str | None = None,
     ) -> BehavioralProfile:
         """Load and blend the full inheritance chain for a persona.
 
@@ -84,6 +85,14 @@ class IdentityHierarchy:
         user = self._load_level(user_path)
         if user is not None:
             resolved = self._blend_profiles(resolved, user)
+
+        # Scoped learned layer (one agent in one project), above the global
+        # user level. ``learned`` is the scope's storage key.
+        if learned and learned != persona_name:
+            validate_persona_name(learned)
+            scoped = self._load_level(self.personas_path / f"{learned}_user.yaml")
+            if scoped is not None:
+                resolved = self._blend_profiles(resolved, scoped)
 
         # Declared scope overlays (user/project, per agent): above what was
         # learned, below a temporary session override. Callers that judge

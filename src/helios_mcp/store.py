@@ -91,6 +91,8 @@ class TurnObservation:
     correction_hint: dict[str, str] | None = None
     dim_confidence: dict[str, float] | None = None
     model: str | None = None  # model id that produced the turn, when known
+    agent: str | None = None  # scope: calling agent id, None when unscoped
+    project: str | None = None  # scope: project name (never a path), or None
 
     def __post_init__(self) -> None:
         validate_persona_name(self.persona)
@@ -146,6 +148,8 @@ class TurnObservation:
             correction_hint=data.get("correction_hint"),
             dim_confidence=data.get("dim_confidence"),
             model=data.get("model") or None,
+            agent=data.get("agent") or None,
+            project=data.get("project") or None,
         )
 
 

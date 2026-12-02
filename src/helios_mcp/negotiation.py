@@ -78,24 +78,31 @@ class Negotiator:
             else ProposalStore(helios_dir, cooldown_seconds=cooldown_seconds)
         )
 
-    def declared(self, persona: str) -> dict[str, dict[str, float]]:
-        profile = self.hierarchy.resolve(persona, include_session=False)
+    # ``key`` is the storage name of a scope's own ledger, proposals and
+    # learned layer (see scope.scope_key); None means the global persona.
+
+    def declared(self, persona: str, key: str | None = None,
+                 ) -> dict[str, dict[str, float]]:
+        profile = self.hierarchy.resolve(persona, include_session=False,
+                                         learned=key)
         return {dim: d.to_dict() for dim, d in profile.distributions.items()}
 
-    def explicit_only(self, persona: str) -> tuple[str, ...]:
+    def explicit_only(self, persona: str, key: str | None = None) -> tuple[str, ...]:
         """Dimensions a declared artifact set, moved only by explicit signals."""
         return self.hierarchy.resolve(
-            persona, include_session=False).declared_dimensions
+            persona, include_session=False, learned=key).declared_dimensions
 
-    def evidence(self, persona: str) -> Evidence:
-        return estimate_ledger(self.ledger, persona, self.proposals.all(persona),
+    def evidence(self, persona: str, key: str | None = None) -> Evidence:
+        store = key or persona
+        return estimate_ledger(self.ledger, store, self.proposals.all(store),
                                self.config, llm_labels=llm_enabled(self.helios_dir),
-                               explicit_only=self.explicit_only(persona))
+                               explicit_only=self.explicit_only(persona, key))
 
-    def assess(self, persona: str) -> tuple[DriftAssessment, DriftAssessment, Evidence]:
+    def assess(self, persona: str, key: str | None = None,
+               ) -> tuple[DriftAssessment, DriftAssessment, Evidence]:
         """Endorsed and fingerprint assessments with the evidence behind them."""
-        evidence = self.evidence(persona)
-        declared = self.declared(persona)
+        evidence = self.evidence(persona, key)
+        declared = self.declared(persona, key)
         return (
             assess(declared, evidence.endorsed, self.config),
             assess(declared, evidence.fingerprint, self.config),
@@ -103,6 +110,7 @@ class Negotiator:
         )
 
     def model_fingerprints(self, persona: str, evidence: Evidence | None = None,
+                           key: str | None = None,
                            ) -> list[tuple[str, int, DriftAssessment]]:
         """Each known model's fingerprint against the declared profile.
 
@@ -111,39 +119,40 @@ class Negotiator:
         asks it to counter.
         """
         if evidence is None:
-            evidence = self.evidence(persona)
-        declared = self.declared(persona)
+            evidence = self.evidence(persona, key)
+        declared = self.declared(persona, key)
         ranked = sorted(evidence.model_turns.items(), key=lambda mt: (-mt[1], mt[0]))
         return [(model, turns,
                  assess(declared, evidence.fingerprint_by_model[model], self.config))
                 for model, turns in ranked]
 
     def evaluate(self, persona: str, auto_accept: bool = True,
-                 now: float | None = None) -> Evaluation:
+                 now: float | None = None, key: str | None = None) -> Evaluation:
         """Assess drift, apply auto-accepts, and reconcile the pending proposal."""
         # Under the lock, an auto-accept is decided on the evidence and profile
         # it is written over, and cannot interleave with a user's decision.
         with helios_lock(self.helios_dir):
-            return self._evaluate(persona, auto_accept, now)
+            return self._evaluate(persona, auto_accept, now, key)
 
     def _evaluate(self, persona: str, auto_accept: bool,
-                  now: float | None) -> Evaluation:
+                  now: float | None, key: str | None = None) -> Evaluation:
         now = time.time() if now is None else now
-        endorsed, fingerprint, evidence = self.assess(persona)
+        endorsed, fingerprint, evidence = self.assess(persona, key)
+        store = key or persona
 
         auto: list[str] = []
         if auto_accept and endorsed.auto_accept_dimensions:
             auto = endorsed.auto_accept_dimensions
             changes = {d: self._change(endorsed.dimensions[d]) for d in auto}
             silent = self.proposals.create_decided(
-                persona, changes, evidence.ledger_rows, "auto_accepted", now=now)
-            self._apply(persona, silent, auto)
-            endorsed, fingerprint, evidence = self.assess(persona)
+                store, changes, evidence.ledger_rows, "auto_accepted", now=now)
+            self._apply(persona, silent, auto, key)
+            endorsed, fingerprint, evidence = self.assess(persona, key)
 
         cooling = [d for d in endorsed.drifted_dimensions
-                   if self.proposals.in_cooldown(persona, d, now)]
+                   if self.proposals.in_cooldown(store, d, now)]
         drifted = [d for d in endorsed.drifted_dimensions if d not in cooling]
-        pending = self.proposals.pending(persona)
+        pending = self.proposals.pending(store)
         proposal: Proposal | None = None
         if drifted:
             changes = {d: self._change(endorsed.dimensions[d]) for d in drifted}
@@ -151,31 +160,33 @@ class Negotiator:
                 proposal = pending
             else:
                 proposal = self.proposals.create(
-                    persona, changes, evidence.ledger_rows, now=now)
+                    store, changes, evidence.ledger_rows, now=now)
         elif pending is not None:
-            self.proposals.decide(persona, pending.id, "superseded",
+            self.proposals.decide(store, pending.id, "superseded",
                                   reason="drift no longer credible", now=now)
 
         return Evaluation(persona, endorsed, fingerprint, evidence, proposal,
                           auto, cooling)
 
     def accept(self, persona: str, proposal_id: str,
-               dimensions: list[str] | None = None) -> Decision:
+               dimensions: list[str] | None = None,
+               key: str | None = None) -> Decision:
         with helios_lock(self.helios_dir):
-            decided = self.proposals.decide(persona, proposal_id, "accepted",
-                                            dimensions)
+            decided = self.proposals.decide(key or persona, proposal_id,
+                                            "accepted", dimensions)
             path, sha = self._apply(persona, decided,
-                                    list(decided.decided_dimensions))
+                                    list(decided.decided_dimensions), key)
         return Decision(decided, sha, path)
 
     def reject(self, persona: str, proposal_id: str, reason: str = "",
-               dimensions: list[str] | None = None) -> Decision:
+               dimensions: list[str] | None = None,
+               key: str | None = None) -> Decision:
         with helios_lock(self.helios_dir):
-            decided = self.proposals.decide(persona, proposal_id, "rejected",
+            decided = self.proposals.decide(key or persona, proposal_id, "rejected",
                                             dimensions,
                                             reason=reason or "rejected by user")
             sha = git_commit(
-                self.helios_dir, [self.proposals.path(persona)],
+                self.helios_dir, [self.proposals.path(key or persona)],
                 f"{persona}: rejected {', '.join(decided.decided_dimensions)} "
                 f"(proposal {decided.id})"
                 + (f"\n\n{decided.reason}" if decided.reason else ""),
@@ -208,19 +219,22 @@ class Negotiator:
         return True
 
     def _apply(self, persona: str, proposal: Proposal,
-               dimensions: list[str]) -> tuple[Path, str | None]:
-        """Write targets to the user level and commit."""
+               dimensions: list[str], key: str | None = None,
+               ) -> tuple[Path, str | None]:
+        """Write targets to the user level (the scope's own when ``key``) and commit."""
         with helios_lock(self.helios_dir):
-            return self._apply_locked(persona, proposal, dimensions)
+            return self._apply_locked(persona, proposal, dimensions, key)
 
     def _apply_locked(self, persona: str, proposal: Proposal,
-                      dimensions: list[str]) -> tuple[Path, str | None]:
-        path = persona_path(self.helios_dir / "personas", persona, "_user.yaml")
+                      dimensions: list[str], key: str | None = None,
+                      ) -> tuple[Path, str | None]:
+        store = key or persona
+        path = persona_path(self.helios_dir / "personas", store, "_user.yaml")
         if path.exists():
             user = BehavioralProfile.load(path)
         else:
             user = BehavioralProfile(
-                agent_id=f"{persona}_user", level="user", distributions={},
+                agent_id=f"{store}_user", level="user", distributions={},
                 parent_id=persona, specialization_level=3,
                 description=f"Learned preferences for {persona}",
             )
@@ -228,7 +242,8 @@ class Negotiator:
             # Switching an existing user level to authoritative would change
             # what its other dimensions resolve to, so freeze them at their
             # current resolved values first.
-            current = self.hierarchy.resolve(persona, include_session=False)
+            current = self.hierarchy.resolve(persona, include_session=False,
+                                             learned=key)
             for dim in user.distributions:
                 user.distributions[dim] = current.distributions[dim]
         user.inherit_weight = 0.0
@@ -241,7 +256,7 @@ class Negotiator:
 
         verb = "auto-accepted" if proposal.status == "auto_accepted" else "accepted"
         sha = git_commit(
-            self.helios_dir, [path, self.proposals.path(persona)],
+            self.helios_dir, [path, self.proposals.path(store)],
             f"{persona}: {verb} {', '.join(dimensions)} "
             f"(proposal {proposal.id}, {proposal.observation_count} ledger rows)",
         )

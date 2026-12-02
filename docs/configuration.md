@@ -65,6 +65,12 @@ user < user.agents[a] < project < project.agents[a]
 - **Intents**: all declared `intent` entries across active layers are preserved and listed in order.
 - **Dimensions**: each active layer's `dimensions` blends into the resolved distribution using its `weight`.
 
+## Learning per scope
+
+Learned preferences are kept per scope: a persona, the calling agent and the project (by name, never by path). Each observation records its agent id and project name. Drift, proposals and accepted changes for a scoped session come only from that scope's own observations, so accepting a proposal in one project or agent never changes another's learned layer. A scope's learned layer sits on top of the persona's global learned layer.
+
+The global persona is the aggregate: it receives every observation from every scope, and its drift and proposals are computed over all of them. A session with no agent and no project reads and writes the global persona only. Data recorded before scopes existed has no scope fields and counts as part of that aggregate; nothing needs migrating.
+
 ## Inspecting and editing a scope
 
 ```bash
