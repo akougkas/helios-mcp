@@ -12,13 +12,16 @@ Add `$COPILOT_HOME/mcp-config.json`:
     "helios": {
       "type": "stdio",
       "command": "uvx",
-      "args": ["--from", "helios-mcp", "helios-mcp"]
+      "args": ["--from", "helios-mcp", "helios-mcp"],
+      "env": {
+        "HELIOS_AGENT": "copilot"
+      }
     }
   }
 }
 ```
 
-To run against a local checkout instead of PyPI, replace `"helios-mcp"` after `"--from"` with the checkout path. Add an `"env"` object (for example `{"HELIOS_DIR": "/path/to/.helios"}`) to override the default `~/.helios` directory.
+Setting `HELIOS_AGENT=copilot` selects the `copilot` agent overlay in `$HELIOS_DIR/config.yaml` and `<project>/.helios.yaml`. Add `"HELIOS_DIR": "/path/to/.helios"` to `"env"` to override the default `~/.helios` directory. To run against a local checkout instead of PyPI, replace `"helios-mcp"` after `"--from"` with the checkout path.
 
 Workspace `.mcp.json` files are skipped unless the workspace directory is listed in `trustedFolders` in `$COPILOT_HOME/config.json`.
 

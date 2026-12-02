@@ -58,6 +58,13 @@ def _base_env(scratch_home: Path) -> dict[str, str]:
     return env
 
 
+def _merge_env(agent_id: str, env_vars: dict[str, str] | None) -> dict[str, str]:
+    merged = {"HELIOS_AGENT": agent_id}
+    if env_vars:
+        merged.update(env_vars)
+    return merged
+
+
 def write_claude_config(
     project_dir: Path,
     *,
@@ -69,9 +76,8 @@ def write_claude_config(
         "type": "stdio",
         "command": DEFAULT_COMMAND,
         "args": default_args(source),
+        "env": _merge_env("claude-code", env_vars),
     }
-    if env_vars:
-        entry["env"] = env_vars
     payload = {"mcpServers": {SERVER_ID: entry}}
     path = project_dir / ".mcp.json"
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
@@ -87,16 +93,16 @@ def write_codex_config(
     """Write a Codex ``config.toml`` declaring ``[mcp_servers.helios]``."""
     codex_home.mkdir(parents=True, exist_ok=True)
     args_literal = ", ".join(json.dumps(a) for a in default_args(source))
+    merged_env = _merge_env("codex", env_vars)
     lines = [
         f"[mcp_servers.{SERVER_ID}]",
         f'command = "{DEFAULT_COMMAND}"',
         f"args = [{args_literal}]",
+        "",
+        f"[mcp_servers.{SERVER_ID}.env]",
     ]
-    if env_vars:
-        lines.append("")
-        lines.append(f"[mcp_servers.{SERVER_ID}.env]")
-        for k, v in env_vars.items():
-            lines.append(f"{k} = {json.dumps(v)}")
+    for k, v in merged_env.items():
+        lines.append(f"{k} = {json.dumps(v)}")
     path = codex_home / "config.toml"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
@@ -114,9 +120,8 @@ def write_copilot_config(
         "type": "stdio",
         "command": DEFAULT_COMMAND,
         "args": default_args(source),
+        "env": _merge_env("copilot", env_vars),
     }
-    if env_vars:
-        entry["env"] = env_vars
     payload = {"mcpServers": {SERVER_ID: entry}}
     path = copilot_home / "mcp-config.json"
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
@@ -136,9 +141,8 @@ def write_pancode_config(
         "id": SERVER_ID,
         "command": DEFAULT_COMMAND,
         "args": default_args(source),
+        "env": _merge_env("pancode", env_vars),
     }
-    if env_vars:
-        entry["env"] = env_vars
     payload = {"version": 1, "servers": [entry]}
     path = pancode_dir / "mcp.yaml"
     path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
@@ -158,7 +162,7 @@ def test_claude_config_format(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert server["type"] == "stdio"
     assert server["command"] == DEFAULT_COMMAND
     assert server["args"] == ["--from", DEFAULT_SOURCE, "helios-mcp"]
-    assert server["env"] == {"HELIOS_DIR": "/tmp/helios"}
+    assert server["env"] == {"HELIOS_AGENT": "claude-code", "HELIOS_DIR": "/tmp/helios"}
 
 
 def test_codex_config_format(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -168,7 +172,7 @@ def test_codex_config_format(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     server = data["mcp_servers"][SERVER_ID]
     assert server["command"] == DEFAULT_COMMAND
     assert server["args"] == ["--from", DEFAULT_SOURCE, "helios-mcp"]
-    assert server["env"] == {"HELIOS_DIR": "/tmp/helios"}
+    assert server["env"] == {"HELIOS_AGENT": "codex", "HELIOS_DIR": "/tmp/helios"}
 
 
 def test_copilot_config_format(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -179,7 +183,7 @@ def test_copilot_config_format(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert server["type"] == "stdio"
     assert server["command"] == DEFAULT_COMMAND
     assert server["args"] == ["--from", DEFAULT_SOURCE, "helios-mcp"]
-    assert server["env"] == {"HELIOS_DIR": "/tmp/helios"}
+    assert server["env"] == {"HELIOS_AGENT": "copilot", "HELIOS_DIR": "/tmp/helios"}
 
 
 def test_pancode_config_format(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -192,7 +196,7 @@ def test_pancode_config_format(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert server["id"] == SERVER_ID
     assert server["command"] == DEFAULT_COMMAND
     assert server["args"] == ["--from", DEFAULT_SOURCE, "helios-mcp"]
-    assert server["env"] == {"HELIOS_DIR": "/tmp/helios"}
+    assert server["env"] == {"HELIOS_AGENT": "pancode", "HELIOS_DIR": "/tmp/helios"}
 
 
 def test_helios_source_env_overrides_package_source(
@@ -266,6 +270,7 @@ def test_codex_lists_helios(tmp_path: Path) -> None:
     assert entry["transport"]["type"] == "stdio"
     assert entry["transport"]["command"] == DEFAULT_COMMAND
     assert entry["transport"]["args"] == expected_args
+    assert entry["transport"]["env"] == {"HELIOS_AGENT": "codex"}
 
 
 @pytest.mark.skipif(shutil.which("copilot") is None, reason="copilot binary not installed")
@@ -325,3 +330,4 @@ def test_pancode_lists_helios(tmp_path: Path) -> None:
     entry = next(s for s in payload["servers"] if s["id"] == SERVER_ID)
     assert entry["command"] == DEFAULT_COMMAND
     assert entry["args"] == expected_args
+    assert "HELIOS_AGENT" in entry["env"]

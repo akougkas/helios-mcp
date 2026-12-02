@@ -15,15 +15,17 @@ servers:
       - --from
       - helios-mcp
       - helios-mcp
+    env:
+      HELIOS_AGENT: pancode
 ```
 
-Or register it from the CLI:
+Or register it from the CLI and add `env.HELIOS_AGENT: pancode` to `.pancode/mcp.yaml`:
 
 ```bash
 pancode mcp add helios --scope project -- uvx --from helios-mcp helios-mcp
 ```
 
-To run against a local checkout instead of PyPI, pass the checkout path after `--from`. Add an `env:` mapping (for example `HELIOS_DIR: /path/to/.helios`) to override the default `~/.helios` directory.
+Setting `HELIOS_AGENT: pancode` selects the `pancode` agent overlay in `$HELIOS_DIR/config.yaml` and `<project>/.helios.yaml`. Add `HELIOS_DIR: /path/to/.helios` under `env:` to override the default `~/.helios` directory. To run against a local checkout instead of PyPI, pass the checkout path after `--from`.
 
 ## Verify and trust
 
@@ -31,7 +33,7 @@ To run against a local checkout instead of PyPI, pass the checkout path after `-
 pancode mcp list --json
 ```
 
-The JSON output lists `helios` in `servers` with `diagnostics: []`. Project-scope servers require operator trust before launch:
+The JSON output lists `helios` in `servers` with `diagnostics: []` and `HELIOS_AGENT` present in `env` (PanCode redacts `env` values in `list --json`). Project-scope servers require operator trust before launch:
 
 ```bash
 pancode mcp trust helios

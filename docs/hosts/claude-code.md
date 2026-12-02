@@ -14,6 +14,7 @@ Add `.mcp.json` at the root of your project:
       "command": "uvx",
       "args": ["--from", "helios-mcp", "helios-mcp"],
       "env": {
+        "HELIOS_AGENT": "claude-code",
         "HELIOS_DIR": "${HELIOS_DIR:-}"
       }
     }
@@ -21,7 +22,7 @@ Add `.mcp.json` at the root of your project:
 }
 ```
 
-To run against a local checkout instead of PyPI, set `HELIOS_SOURCE=/path/to/helios-mcp` and use `"${HELIOS_SOURCE:-helios-mcp}"` in `args` (as in `helios-plugin/.mcp.json`).
+Setting `HELIOS_AGENT=claude-code` selects the `claude-code` agent overlay in `$HELIOS_DIR/config.yaml` and `<project>/.helios.yaml` (if unset, Helios also falls back to `claude-code` when `CLAUDECODE=1`). To run against a local checkout instead of PyPI, set `HELIOS_SOURCE=/path/to/helios-mcp` and use `"${HELIOS_SOURCE:-helios-mcp}"` in `args` (as in `helios-plugin/.mcp.json`).
 
 ## Verify
 
