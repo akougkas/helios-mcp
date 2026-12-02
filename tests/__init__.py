@@ -1,1 +1,1 @@
-"""Tests for PanMind."""
+"""Tests for Helios."""

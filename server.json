@@ -1,19 +1,19 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.PanStudio/panmind",
-  "title": "PanMind",
+  "name": "io.github.akougkas/helios-mcp",
+  "title": "Helios",
   "description": "Learns an agent's working style from observed sessions and proposes profile updates you approve.",
   "version": "0.5.0",
   "repository": {
-    "url": "https://github.com/PanStudio/panmind",
+    "url": "https://github.com/akougkas/helios-mcp",
     "source": "github"
   },
-  "websiteUrl": "https://github.com/PanStudio/panmind",
+  "websiteUrl": "https://github.com/akougkas/helios-mcp",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
-      "identifier": "panmind",
+      "identifier": "helios-mcp",
       "version": "0.5.0",
       "runtimeHint": "uvx",
       "transport": {
@@ -21,14 +21,14 @@
       },
       "environmentVariables": [
         {
-          "name": "PANMIND_DIR",
-          "description": "Where profiles, observations and proposals live (a git repository). Defaults to ~/.panmind.",
+          "name": "HELIOS_DIR",
+          "description": "Where profiles, observations and proposals live (a git repository). Defaults to ~/.helios.",
           "isRequired": false,
           "isSecret": false,
           "format": "filepath"
         },
         {
-          "name": "PANMIND_IMPORT_ROOT",
+          "name": "HELIOS_IMPORT_ROOT",
           "description": "The only directory import_profile may read from. Defaults to the directory the server starts in.",
           "isRequired": false,
           "isSecret": false,

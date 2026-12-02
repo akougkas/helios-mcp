@@ -1,7 +1,7 @@
 """End-to-end MCP protocol cycle through a real in-memory ``mcp`` client.
 
 Every call here goes through the actual MCP tool-call wire shape (arguments
-as a plain dict in, a CallToolResult out), not PanMindService directly, so a
+as a plain dict in, a CallToolResult out), not HeliosService directly, so a
 gap between what server.py exposes and what service.py actually does would
 show up here even if each side's own unit tests pass. server.py and
 service.py are core's files; defects found here get reported to core as
@@ -15,8 +15,8 @@ from pathlib import Path
 import pytest
 from mcp.client import Client
 
-from panmind.server import create_server
-from panmind.taxonomy import list_dimensions
+from helios_mcp.server import create_server
+from helios_mcp.taxonomy import list_dimensions
 
 from .conftest import held_client
 
@@ -41,8 +41,8 @@ TRAVERSAL_PERSONA_NAMES = ["../../etc/passwd", "..", ".", "a/b", "~root"]
 ERAS = ["legacy", "2026-07-28"]
 
 
-async def _client(panmind_dir: Path, mode: str = "auto") -> Client:
-    server = await create_server(panmind_dir, import_root=panmind_dir.parent)
+async def _client(helios_dir: Path, mode: str = "auto") -> Client:
+    server = await create_server(helios_dir, import_root=helios_dir.parent)
     return Client(server, mode=mode)
 
 
@@ -80,8 +80,8 @@ class TestFullMCPCycle:
 
     @pytest.mark.parametrize("era", ERAS)
     async def test_full_cycle_accept(self, tmp_path, era):
-        panmind_dir = tmp_path / "panmind"
-        async with await _client(panmind_dir, era) as client:
+        helios_dir = tmp_path / "helios"
+        async with await _client(helios_dir, era) as client:
             personas = (await client.call_tool("list_personas", {})).structured_content
             assert "developer" in personas["personas"]
 
@@ -162,13 +162,13 @@ class TestFullMCPCycle:
             assert imported["source"] == "soul.md"
             assert imported["saved_to"] == "personas/developer-clone.yaml"
             assert set(imported["distributions"]) == set(list_dimensions())
-            assert (panmind_dir / "personas" / "developer-clone.yaml").is_file()
+            assert (helios_dir / "personas" / "developer-clone.yaml").is_file()
 
 
 class TestRejectPathAndCooldown:
     async def test_reject_records_decision_and_suppresses_reproposal(self, tmp_path):
-        panmind_dir = tmp_path / "panmind"
-        async with await _client(panmind_dir) as client:
+        helios_dir = tmp_path / "helios"
+        async with await _client(helios_dir) as client:
             proposal_id, _ = await _drive_to_proposal(
                 client, "researcher", "cycle-reject"
             )
@@ -203,8 +203,8 @@ class TestRejectPathAndCooldown:
             assert after["proposal_id"] is None
 
     async def test_unknown_proposal_id_errors_cleanly(self, tmp_path):
-        panmind_dir = tmp_path / "panmind"
-        async with await _client(panmind_dir) as client:
+        helios_dir = tmp_path / "helios"
+        async with await _client(helios_dir) as client:
             result = await client.call_tool(
                 "negotiate_update",
                 {
@@ -217,8 +217,8 @@ class TestRejectPathAndCooldown:
             assert "get_drift_report" in result.content[0].text
 
     async def test_unknown_decision_errors_cleanly(self, tmp_path):
-        panmind_dir = tmp_path / "panmind"
-        async with await _client(panmind_dir) as client:
+        helios_dir = tmp_path / "helios"
+        async with await _client(helios_dir) as client:
             result = await client.call_tool(
                 "negotiate_update",
                 {
@@ -233,36 +233,36 @@ class TestRejectPathAndCooldown:
 class TestPathTraversalPersonaNames:
     """Every tool that accepts a persona_name must reject a traversal
     attempt cleanly (isError) and must never write outside
-    panmind_dir while doing it."""
+    helios_dir while doing it."""
 
     @pytest.fixture
     async def sandboxed_client(self, tmp_path):
-        panmind_dir = tmp_path / "panmind"
-        server = await create_server(panmind_dir, import_root=tmp_path)
+        helios_dir = tmp_path / "helios"
+        server = await create_server(helios_dir, import_root=tmp_path)
         async with held_client(server) as client:
-            yield client, panmind_dir, tmp_path
+            yield client, helios_dir, tmp_path
 
     @staticmethod
-    def _assert_contained(tmp_path: Path, panmind_dir: Path) -> None:
-        """Every file under tmp_path must be inside panmind_dir (or the
+    def _assert_contained(tmp_path: Path, helios_dir: Path) -> None:
+        """Every file under tmp_path must be inside helios_dir (or the
         fixed import_src scratch dir this class never uses), proving a
-        malicious persona_name never escaped PANMIND_DIR."""
+        malicious persona_name never escaped HELIOS_DIR."""
         for p in tmp_path.rglob("*"):
             if p.is_file():
-                assert p.is_relative_to(panmind_dir), f"escaped write: {p}"
+                assert p.is_relative_to(helios_dir), f"escaped write: {p}"
 
     @pytest.mark.parametrize("bad_name", TRAVERSAL_PERSONA_NAMES)
     async def test_get_behavioral_context(self, sandboxed_client, bad_name):
-        client, panmind_dir, tmp_path = sandboxed_client
+        client, helios_dir, tmp_path = sandboxed_client
         result = await client.call_tool(
             "get_behavioral_context", {"persona_name": bad_name}
         )
         assert result.is_error
-        self._assert_contained(tmp_path, panmind_dir)
+        self._assert_contained(tmp_path, helios_dir)
 
     @pytest.mark.parametrize("bad_name", TRAVERSAL_PERSONA_NAMES)
     async def test_observe_interaction(self, sandboxed_client, bad_name):
-        client, panmind_dir, tmp_path = sandboxed_client
+        client, helios_dir, tmp_path = sandboxed_client
         result = await client.call_tool(
             "observe_interaction",
             {
@@ -271,39 +271,39 @@ class TestPathTraversalPersonaNames:
             },
         )
         assert result.is_error
-        self._assert_contained(tmp_path, panmind_dir)
+        self._assert_contained(tmp_path, helios_dir)
 
     @pytest.mark.parametrize("bad_name", TRAVERSAL_PERSONA_NAMES)
     async def test_get_drift_report(self, sandboxed_client, bad_name):
-        client, panmind_dir, tmp_path = sandboxed_client
+        client, helios_dir, tmp_path = sandboxed_client
         result = await client.call_tool(
             "get_drift_report", {"persona_name": bad_name}
         )
         assert result.is_error
-        self._assert_contained(tmp_path, panmind_dir)
+        self._assert_contained(tmp_path, helios_dir)
 
     @pytest.mark.parametrize("bad_name", TRAVERSAL_PERSONA_NAMES)
     async def test_negotiate_update(self, sandboxed_client, bad_name):
-        client, panmind_dir, tmp_path = sandboxed_client
+        client, helios_dir, tmp_path = sandboxed_client
         result = await client.call_tool(
             "negotiate_update",
             {"proposal_id": "x", "decision": "accept", "persona_name": bad_name},
         )
         assert result.is_error
-        self._assert_contained(tmp_path, panmind_dir)
+        self._assert_contained(tmp_path, helios_dir)
 
     @pytest.mark.parametrize("bad_name", TRAVERSAL_PERSONA_NAMES)
     async def test_export_profile(self, sandboxed_client, bad_name):
-        client, panmind_dir, tmp_path = sandboxed_client
+        client, helios_dir, tmp_path = sandboxed_client
         result = await client.call_tool(
             "export_profile", {"persona_name": bad_name}
         )
         assert result.is_error
-        self._assert_contained(tmp_path, panmind_dir)
+        self._assert_contained(tmp_path, helios_dir)
 
     @pytest.mark.parametrize("bad_name", TRAVERSAL_PERSONA_NAMES)
     async def test_import_profile(self, sandboxed_client, bad_name):
-        client, panmind_dir, tmp_path = sandboxed_client
+        client, helios_dir, tmp_path = sandboxed_client
         source_dir = tmp_path / "import_src"
         source_dir.mkdir(exist_ok=True)
         source_file = source_dir / f"src-{abs(hash(bad_name))}.md"
@@ -313,17 +313,17 @@ class TestPathTraversalPersonaNames:
             {"source_path": f"import_src/{source_file.name}", "persona_name": bad_name},
         )
         assert result.is_error
-        # import_profile legitimately writes outside panmind_dir (the
+        # import_profile legitimately writes outside helios_dir (the
         # source file the test itself just planted), so contain the check
-        # to panmind_dir's own subtree rather than reusing _assert_contained.
-        for p in panmind_dir.rglob("*"):
+        # to helios_dir's own subtree rather than reusing _assert_contained.
+        for p in helios_dir.rglob("*"):
             if p.is_file():
                 assert "etc" not in p.parts and "passwd" not in p.name
 
     async def test_empty_persona_name_falls_back_to_default(self, sandboxed_client):
         """Not a traversal case, but the boundary right next to it: an
         empty string must resolve to the configured default, not error."""
-        client, _panmind_dir, _tmp_path = sandboxed_client
+        client, _helios_dir, _tmp_path = sandboxed_client
         result = await client.call_tool("get_behavioral_context", {"persona_name": ""})
         sc = result.structured_content
         assert sc["persona"] == "default"
@@ -338,7 +338,7 @@ PERSONA_TEXT = "# a persona\n\nDirect and confident. Keep answers short.\n"
 
 async def test_null_assistant_content_does_not_drop_the_conversation(tmp_path):
     """OpenAI-style tool-call messages carry "content": null."""
-    server = await create_server(tmp_path / "panmind", import_root=tmp_path)
+    server = await create_server(tmp_path / "helios", import_root=tmp_path)
     async with Client(server) as client:
         result = await client.call_tool("observe_interaction", {"messages": [
             {"role": "user", "content": "fix the test"},
@@ -361,9 +361,9 @@ class TestImportContainment:
         outside = tmp_path / "outside"
         outside.mkdir()
         (outside / "secret.md").write_text(PERSONA_TEXT)
-        server = await create_server(tmp_path / "panmind", import_root=root)
+        server = await create_server(tmp_path / "helios", import_root=root)
         async with held_client(server) as client:
-            yield client, root, outside, tmp_path / "panmind"
+            yield client, root, outside, tmp_path / "helios"
 
     @staticmethod
     async def _import(client: Client, source: str):
@@ -371,7 +371,7 @@ class TestImportContainment:
             "import_profile", {"source_path": source, "persona_name": "imported"})
 
     async def test_file_inside_root_imports_without_absolute_paths(self, rooted):
-        client, root, _outside, panmind_dir = rooted
+        client, root, _outside, helios_dir = rooted
         (root / "docs").mkdir()
         (root / "docs" / "CLAUDE.md").write_text(PERSONA_TEXT)
         result = await self._import(client, "docs/CLAUDE.md")
@@ -380,35 +380,35 @@ class TestImportContainment:
         assert sc["source"] == "CLAUDE.md"
         assert sc["saved_to"] == "personas/imported.yaml"
         assert str(root) not in result.content[0].text
-        assert (panmind_dir / "personas" / "imported.yaml").is_file()
+        assert (helios_dir / "personas" / "imported.yaml").is_file()
 
     @pytest.mark.parametrize("source", ["../outside/secret.md", "{outside}/secret.md"])
     async def test_paths_outside_root_are_refused(self, rooted, source):
-        client, _root, outside, panmind_dir = rooted
+        client, _root, outside, helios_dir = rooted
         result = await self._import(client, source.format(outside=outside))
         assert result.is_error
         assert "import root" in result.content[0].text
-        assert not (panmind_dir / "personas" / "imported.yaml").exists()
+        assert not (helios_dir / "personas" / "imported.yaml").exists()
 
     async def test_symlink_escaping_root_is_refused(self, rooted):
-        client, root, outside, panmind_dir = rooted
+        client, root, outside, helios_dir = rooted
         (root / "link.md").symlink_to(outside / "secret.md")
         (root / "linkdir").symlink_to(outside)
         for source in ("link.md", "linkdir/secret.md"):
             result = await self._import(client, source)
             assert result.is_error, source
-        assert not (panmind_dir / "personas" / "imported.yaml").exists()
+        assert not (helios_dir / "personas" / "imported.yaml").exists()
 
     async def test_oversize_file_is_refused(self, rooted):
-        client, root, _outside, panmind_dir = rooted
+        client, root, _outside, helios_dir = rooted
         (root / "big.md").write_text("# big\n" + "x" * (256 * 1024))
         result = await self._import(client, "big.md")
         assert result.is_error
         assert "262144" in result.content[0].text
-        assert not (panmind_dir / "personas" / "imported.yaml").exists()
+        assert not (helios_dir / "personas" / "imported.yaml").exists()
 
     async def test_directory_is_refused(self, rooted):
-        client, root, _outside, _panmind_dir = rooted
+        client, root, _outside, _helios_dir = rooted
         (root / "sub").mkdir()
         assert (await self._import(client, "sub")).is_error
 
@@ -416,8 +416,8 @@ class TestImportContainment:
         root = tmp_path / "envroot"
         root.mkdir()
         (root / "soul.md").write_text(PERSONA_TEXT)
-        monkeypatch.setenv("PANMIND_IMPORT_ROOT", str(root))
-        server = await create_server(tmp_path / "panmind")
+        monkeypatch.setenv("HELIOS_IMPORT_ROOT", str(root))
+        server = await create_server(tmp_path / "helios")
         async with Client(server) as client:
             assert not (await self._import(client, "soul.md")).is_error
 
@@ -429,11 +429,11 @@ class TestImportContainment:
 MODERN = "2026-07-28"
 
 
-def _pending_proposal(panmind_dir: Path) -> str:
-    from panmind.service import PanMindService
-    from panmind.store import TurnObservation
+def _pending_proposal(helios_dir: Path) -> str:
+    from helios_mcp.service import HeliosService
+    from helios_mcp.store import TurnObservation
 
-    service = PanMindService(panmind_dir)
+    service = HeliosService(helios_dir)
     service.record([
         TurnObservation(persona="developer", session_id="s", turn_id=f"t{i}",
                         timestamp=float(i), source="heuristic",
@@ -446,8 +446,8 @@ def _pending_proposal(panmind_dir: Path) -> str:
     return proposal_id
 
 
-def _user_profile(panmind_dir: Path) -> Path:
-    return panmind_dir / "personas" / "developer_user.yaml"
+def _user_profile(helios_dir: Path) -> Path:
+    return helios_dir / "personas" / "developer_user.yaml"
 
 
 async def _no_elicitation(context, params):  # pragma: no cover - never called
@@ -457,9 +457,9 @@ async def _no_elicitation(context, params):  # pragma: no cover - never called
 class TestNegotiateElicitation:
     @pytest.fixture
     async def setup(self, tmp_path):
-        panmind_dir = tmp_path / "panmind"
-        server = await create_server(panmind_dir, import_root=tmp_path)
-        return server, panmind_dir, _pending_proposal(panmind_dir)
+        helios_dir = tmp_path / "helios"
+        server = await create_server(helios_dir, import_root=tmp_path)
+        return server, helios_dir, _pending_proposal(helios_dir)
 
     @staticmethod
     async def _first_round(client: Client, proposal_id: str):
@@ -476,7 +476,7 @@ class TestNegotiateElicitation:
     async def test_modern_round_trip_asks_then_applies(self, setup):
         from mcp_types import ElicitResult
 
-        server, panmind_dir, proposal_id = setup
+        server, helios_dir, proposal_id = setup
         async with Client(server, mode=MODERN,
                           elicitation_callback=_no_elicitation) as client:
             first, key, request = await self._first_round(client, proposal_id)
@@ -488,7 +488,7 @@ class TestNegotiateElicitation:
             assert dims["type"] == "array"
             assert dims["items"]["enum"] == ["communication_register"]
             assert schema["required"] == ["decision"]
-            assert not _user_profile(panmind_dir).exists()
+            assert not _user_profile(helios_dir).exists()
 
             done = await client.session.call_tool(
                 "negotiate_update",
@@ -501,7 +501,7 @@ class TestNegotiateElicitation:
             assert not done.is_error, done.content
             assert done.structured_content["decision"] == "accepted"
             assert done.structured_content["commit"]
-            assert _user_profile(panmind_dir).exists()
+            assert _user_profile(helios_dir).exists()
 
             # The same state handed back a second time is refused.
             from mcp.shared.exceptions import MCPError
@@ -518,7 +518,7 @@ class TestNegotiateElicitation:
         from mcp.shared.exceptions import MCPError
         from mcp_types import ElicitResult
 
-        server, panmind_dir, proposal_id = setup
+        server, helios_dir, proposal_id = setup
         async with Client(server, mode=MODERN,
                           elicitation_callback=_no_elicitation) as client:
             first, key, _request = await self._first_round(client, proposal_id)
@@ -539,14 +539,14 @@ class TestNegotiateElicitation:
                     input_responses={key: ElicitResult(
                         action="accept", content={"decision": "accept"})},
                     request_state=state)
-        assert not _user_profile(panmind_dir).exists()
+        assert not _user_profile(helios_dir).exists()
 
     @pytest.mark.parametrize("action", ["decline", "cancel"])
     async def test_decline_and_cancel_change_nothing(self, setup, action):
         from mcp_types import ElicitResult
 
-        server, panmind_dir, proposal_id = setup
-        proposals = panmind_dir / "proposals" / "developer.json"
+        server, helios_dir, proposal_id = setup
+        proposals = helios_dir / "proposals" / "developer.json"
         before = proposals.read_text()
         async with Client(server, mode=MODERN,
                           elicitation_callback=_no_elicitation) as client:
@@ -561,11 +561,11 @@ class TestNegotiateElicitation:
             "decline": "declined", "cancel": "cancelled"}[action]
         assert done.structured_content["commit"] is None
         assert proposals.read_text() == before
-        assert not _user_profile(panmind_dir).exists()
+        assert not _user_profile(helios_dir).exists()
 
     @pytest.mark.parametrize("era", ERAS)
     async def test_client_without_elicitation_gets_argument_path(self, setup, era):
-        server, panmind_dir, proposal_id = setup
+        server, helios_dir, proposal_id = setup
         async with Client(server, mode=era) as client:
             missing = await client.call_tool(
                 "negotiate_update",
@@ -577,12 +577,12 @@ class TestNegotiateElicitation:
                 {"proposal_id": proposal_id, "persona_name": "developer",
                  "decision": "reject", "reason": "not now"})
         assert done.structured_content["decision"] == "rejected"
-        assert not _user_profile(panmind_dir).exists()
+        assert not _user_profile(helios_dir).exists()
 
     async def test_legacy_client_answers_elicitation_create(self, setup):
         from mcp_types import ElicitResult
 
-        server, panmind_dir, proposal_id = setup
+        server, helios_dir, proposal_id = setup
         asked = []
 
         async def answer(context, params):
@@ -599,10 +599,10 @@ class TestNegotiateElicitation:
         assert len(asked) == 1 and proposal_id in asked[0].message
         assert done.structured_content["decision"] == "rejected"
         assert done.structured_content["reason"] == "keep it"
-        assert not _user_profile(panmind_dir).exists()
+        assert not _user_profile(helios_dir).exists()
 
     async def test_stale_proposal_is_not_asked_about(self, setup):
-        server, _panmind_dir, _proposal_id = setup
+        server, _helios_dir, _proposal_id = setup
         async with Client(server, mode=MODERN,
                           elicitation_callback=_no_elicitation) as client:
             result = await client.call_tool(
@@ -612,7 +612,7 @@ class TestNegotiateElicitation:
         assert "get_drift_report" in result.content[0].text
 
     async def test_unknown_accepted_dimension_errors_before_eliciting(self, setup):
-        server, _panmind_dir, proposal_id = setup
+        server, _helios_dir, proposal_id = setup
         async with Client(server, mode=MODERN,
                           elicitation_callback=_no_elicitation) as client:
             result = await client.call_tool(
@@ -651,7 +651,7 @@ class TestSkills:
     async def test_manifests_match_served_bytes(self, tmp_path):
         import hashlib
 
-        server = await create_server(tmp_path / "panmind", import_root=tmp_path)
+        server = await create_server(tmp_path / "helios", import_root=tmp_path)
         # mode="auto" discovers; it settles on 2026-07-28 here.
         async with Client(server) as client:
             assert client.protocol_version == MODERN
@@ -662,7 +662,7 @@ class TestSkills:
             assert listed["resultType"] == "complete"
             assert listed["ttlMs"] > 0 and listed["cacheScope"] == "public"
             names = {s["frontmatter"]["name"] for s in listed["skills"]}
-            assert names == {"panmind", "panmind-observer"}
+            assert names == {"helios", "helios-observer"}
             for skill in listed["skills"]:
                 [entry] = skill["resources"]
                 read = await client.read_resource(entry["uri"])
@@ -676,21 +676,21 @@ class TestSkills:
     async def test_unknown_skill_is_invalid_params(self, tmp_path):
         from mcp.shared.exceptions import MCPError
 
-        server = await create_server(tmp_path / "panmind", import_root=tmp_path)
+        server = await create_server(tmp_path / "helios", import_root=tmp_path)
         async with Client(server, mode=MODERN) as client:
             with pytest.raises(MCPError) as err:
                 await self._rpc(client, "skills/get",
-                                {"uri": "skill://panmind/nope/SKILL.md"})
+                                {"uri": "skill://helios/nope/SKILL.md"})
         assert err.value.error.code == -32602
 
     async def test_legacy_reads_skill_files_as_resources(self, tmp_path):
-        server = await create_server(tmp_path / "panmind", import_root=tmp_path)
+        server = await create_server(tmp_path / "helios", import_root=tmp_path)
         async with Client(server, mode="legacy") as client:
             resources = await client.list_resources()
             uris = {str(r.uri) for r in resources.resources}
-            assert "skill://panmind/panmind/SKILL.md" in uris
-            read = await client.read_resource("skill://panmind/panmind/SKILL.md")
-            assert read.contents[0].text.startswith("---\nname: panmind\n")
+            assert "skill://helios/helios/SKILL.md" in uris
+            read = await client.read_resource("skill://helios/helios/SKILL.md")
+            assert read.contents[0].text.startswith("---\nname: helios\n")
 
 
 # ---------------------------------------------------------------------------
@@ -701,7 +701,7 @@ class TestSkills:
 class TestBoundsAndListing:
     @pytest.mark.parametrize("era", ["legacy", "auto"])
     async def test_listing_publishes_enums_and_capabilities(self, tmp_path, era):
-        async with await _client(tmp_path / "panmind", era) as client:
+        async with await _client(tmp_path / "helios", era) as client:
             assert client.protocol_version == (
                 MODERN if era == "auto" else "2025-11-25")
             tools = {t.name: t for t in (await client.list_tools()).tools}
@@ -720,7 +720,7 @@ class TestBoundsAndListing:
         assert all(t.title and t.icons for t in tools.values())
 
     async def test_list_personas_pages(self, tmp_path):
-        async with await _client(tmp_path / "panmind") as client:
+        async with await _client(tmp_path / "helios") as client:
             seen, cursor = [], None
             while True:
                 args = {"limit": 2} | ({"cursor": cursor} if cursor else {})
@@ -734,7 +734,7 @@ class TestBoundsAndListing:
         assert bad.is_error and "next_cursor" in bad.content[0].text
 
     async def test_invalid_enum_and_oversize_messages_are_errors(self, tmp_path):
-        async with await _client(tmp_path / "panmind") as client:
+        async with await _client(tmp_path / "helios") as client:
             fmt = await client.call_tool("export_profile", {"format": "toml"})
             many = await client.call_tool(
                 "observe_interaction",
@@ -746,25 +746,25 @@ class TestBoundsAndListing:
 
     async def test_observe_interaction_leaves_profiles_alone_below_threshold(
             self, tmp_path):
-        panmind_dir = tmp_path / "panmind"
-        async with await _client(panmind_dir) as client:
+        helios_dir = tmp_path / "helios"
+        async with await _client(helios_dir) as client:
             before = {p.name: p.read_bytes()
-                      for p in (panmind_dir / "personas").glob("*.yaml")}
+                      for p in (helios_dir / "personas").glob("*.yaml")}
             result = await client.call_tool("observe_interaction", {
                 "messages": _turn(VERBOSE_REPLY, "thanks, that works"),
                 "persona_name": "developer", "session_id": "quiet"})
         assert not result.is_error
         assert result.structured_content["auto_accepted"] == []
         after = {p.name: p.read_bytes()
-                 for p in (panmind_dir / "personas").glob("*.yaml")}
+                 for p in (helios_dir / "personas").glob("*.yaml")}
         assert after == before
 
     def test_long_text_is_capped_with_marker(self):
-        from panmind.server import MAX_TEXT_CHARS, _cap
+        from helios_mcp.server import MAX_TEXT_CHARS, _cap
 
         text, truncated = _cap("y" * (MAX_TEXT_CHARS + 10))
         assert truncated and len(text) == MAX_TEXT_CHARS
-        assert text.endswith(f"[truncated by PanMind at {MAX_TEXT_CHARS} characters]")
+        assert text.endswith(f"[truncated by Helios at {MAX_TEXT_CHARS} characters]")
         assert _cap("short") == ("short", False)
 
 
@@ -778,7 +778,7 @@ class TestSingleUseRequestState:
     async def test_only_accepted_tokens_are_remembered(self):
         from mcp.shared.exceptions import MCPError
 
-        from panmind.server import SingleUseRequestState
+        from helios_mcp.server import SingleUseRequestState
 
         guard = SingleUseRequestState(ttl=60)
         calls = []
@@ -802,7 +802,7 @@ class TestSingleUseRequestState:
     async def test_a_full_cache_refuses_new_rounds_before_running_them(self):
         from mcp.shared.exceptions import MCPError
 
-        from panmind.server import SingleUseRequestState
+        from helios_mcp.server import SingleUseRequestState
 
         guard = SingleUseRequestState(ttl=60, max_entries=1)
         calls = []
@@ -819,7 +819,7 @@ class TestSingleUseRequestState:
     async def test_non_mrtr_methods_cannot_populate_replay_cache(self):
         from types import SimpleNamespace
 
-        from panmind.server import SingleUseRequestState
+        from helios_mcp.server import SingleUseRequestState
 
         guard = SingleUseRequestState(ttl=60, max_entries=1)
 

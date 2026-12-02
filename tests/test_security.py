@@ -1,10 +1,10 @@
 """Persona name and path validation: the boundary that keeps writes inside
-PANMIND_DIR. Every case here is a concrete attack a persona_name argument
+HELIOS_DIR. Every case here is a concrete attack a persona_name argument
 from an untrusted MCP caller could carry."""
 
 import pytest
 
-from panmind.security import (
+from helios_mcp.security import (
     InvalidInputError,
     PathTraversalError,
     persona_path,
@@ -113,7 +113,7 @@ class TestReadImportSource:
         return root, outside
 
     def test_reads_name_and_text(self, layout):
-        from panmind.security import read_import_source
+        from helios_mcp.security import read_import_source
 
         root, _outside = layout
         assert read_import_source("sub/f.md", root) == ("f.md", "inside")
@@ -123,7 +123,7 @@ class TestReadImportSource:
         import os
         import shutil
 
-        from panmind.security import read_import_source
+        from helios_mcp.security import read_import_source
 
         root, outside = layout
         real_open = os.open
@@ -141,7 +141,7 @@ class TestReadImportSource:
     def test_fifo_is_refused_without_blocking(self, layout):
         import os
 
-        from panmind.security import read_import_source
+        from helios_mcp.security import read_import_source
 
         root, _outside = layout
         os.mkfifo(root / "pipe.md")

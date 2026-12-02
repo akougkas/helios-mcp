@@ -2,8 +2,8 @@
 
 import pytest
 
-from panmind.security import InvalidInputError
-from panmind.store import (
+from helios_mcp.security import InvalidInputError
+from helios_mcp.store import (
     ObservationStore,
     ProposalStore,
     ProposedChange,
@@ -145,7 +145,7 @@ def test_key_index_survives_rows_written_behind_its_back(tmp_path):
 
 
 def test_a_held_lock_times_out_instead_of_hanging(tmp_path):
-    from panmind.atomic_ops import flock
+    from helios_mcp.atomic_ops import flock
 
     lock = tmp_path / "x.lock"
     with (flock(lock), pytest.raises(TimeoutError, match="x.lock"),

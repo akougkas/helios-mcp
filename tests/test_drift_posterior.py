@@ -5,7 +5,7 @@ import math
 from hypothesis import given
 from hypothesis import strategies as st
 
-from panmind.drift import (
+from helios_mcp.drift import (
     LN2,
     DriftConfig,
     assess,

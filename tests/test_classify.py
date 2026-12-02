@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from panmind.classify import (
+from helios_mcp.classify import (
     classify_narration,
     classify_pushback,
     classify_specificity,
@@ -16,8 +16,8 @@ from panmind.classify import (
     is_inspection,
     is_mutating,
 )
-from panmind.taxonomy import list_states
-from panmind.transcript import AgentTurn, ToolCall, UserInput
+from helios_mcp.taxonomy import list_states
+from helios_mcp.transcript import AgentTurn, ToolCall, UserInput
 
 
 def _turn(text: str = "", calls: list[tuple[str, dict[str, Any]]] | None = None) -> AgentTurn:

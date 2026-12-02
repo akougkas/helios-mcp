@@ -1,4 +1,4 @@
-# Contributing to PanMind
+# Contributing to Helios
 
 ## Setup
 
@@ -23,24 +23,24 @@ uv run mypy src
 
 ## Skills
 
-`src/panmind/skills/<name>/SKILL.md` is the one source for PanMind's skills;
+`src/helios_mcp/skills/<name>/SKILL.md` is the one source for Helios's skills;
 the server serves those files over MCP. The copies other installs read are
 derived from it, and `tests/test_plugin_structure.py` fails when they drift:
 
-- `panmind-skill/SKILL.md` is the canonical `panmind` skill, byte for byte.
-- `panmind-plugin/skills/panmind/SKILL.md` is the canonical skill with
-  `mcp__panmind__` replaced by `mcp__plugin_panmind_panmind__`, the name a
+- `helios-skill/SKILL.md` is the canonical `helios-mcp` skill, byte for byte.
+- `helios-plugin/skills/helios/SKILL.md` is the canonical skill with
+  `mcp__helios__` replaced by `mcp__plugin_helios_helios__`, the name a
   plugin-loaded server's tools carry.
-- `panmind-plugin/agents/panmind-observer.md` is the canonical
-  `panmind-observer` skill, byte for byte.
+- `helios-plugin/agents/helios-observer.md` is the canonical
+  `helios-observer` skill, byte for byte.
 
 Edit the canonical file, then regenerate the copies:
 
 ```bash
-cp src/panmind/skills/panmind/SKILL.md panmind-skill/SKILL.md
-sed 's/mcp__panmind__/mcp__plugin_panmind_panmind__/g' \
-  src/panmind/skills/panmind/SKILL.md > panmind-plugin/skills/panmind/SKILL.md
-cp src/panmind/skills/panmind-observer/SKILL.md panmind-plugin/agents/panmind-observer.md
+cp src/helios_mcp/skills/helios/SKILL.md helios-skill/SKILL.md
+sed 's/mcp__helios__/mcp__plugin_helios_helios__/g' \
+  src/helios_mcp/skills/helios/SKILL.md > helios-plugin/skills/helios/SKILL.md
+cp src/helios_mcp/skills/helios-observer/SKILL.md helios-plugin/agents/helios-observer.md
 ```
 
 ## Pre-commit hooks

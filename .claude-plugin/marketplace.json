@@ -1,11 +1,11 @@
 {
-  "name": "panmind-marketplace",
+  "name": "helios-marketplace",
   "owner": {"name": "Anthony Kougkas"},
-  "description": "Marketplace for the PanMind behavioral genome plugin.",
+  "description": "Marketplace for the Helios behavioral genome plugin.",
   "plugins": [
     {
-      "name": "panmind",
-      "source": "./panmind-plugin",
+      "name": "helios",
+      "source": "./helios-plugin",
       "description": "Learns your working style and negotiates an update with you when what it actually does drifts from what you've declared.",
       "version": "0.5.0",
       "category": "productivity"

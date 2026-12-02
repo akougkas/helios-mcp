@@ -1,8 +1,8 @@
-# PanMind
+# Helios
 
-<!-- mcp-name: io.github.PanStudio/panmind -->
+<!-- mcp-name: io.github.akougkas/helios-mcp -->
 
-**A behavioral genome for AI agents.** PanMind is a Model Context Protocol (MCP)
+**A behavioral genome for AI agents.** Helios is a Model Context Protocol (MCP)
 server that represents an agent's personality as probability distributions,
 measures how far observed behavior drifts from the declared profile using a
 Dirichlet posterior and Jensen-Shannon divergence, and asks before committing
@@ -10,7 +10,7 @@ a change.
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue)](https://www.python.org/downloads/)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
-[![CI](https://github.com/PanStudio/panmind/actions/workflows/ci.yml/badge.svg)](https://github.com/PanStudio/panmind/actions/workflows/ci.yml)
+[![CI](https://github.com/akougkas/helios-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/akougkas/helios-mcp/actions/workflows/ci.yml)
 [![Built with UV](https://img.shields.io/badge/built%20with-UV-blue?logo=python)](https://github.com/astral-sh/uv)
 
 ## The problem
@@ -23,8 +23,8 @@ measure.
 
 ## The model
 
-PanMind represents behavior along nine fixed dimensions, defined in
-[`src/panmind/taxonomy.py`](src/panmind/taxonomy.py). Four cover stance:
+Helios represents behavior along nine fixed dimensions, defined in
+[`src/helios_mcp/taxonomy.py`](src/helios_mcp/taxonomy.py). Four cover stance:
 
 | Dimension | What it captures | States |
 |---|---|---|
@@ -44,12 +44,12 @@ Five more, orthogonal to stance, cover manner:
 | `pushback` | holding a position versus giving in (labeled only when the user pushed back) | holds_position, concedes_with_reason, capitulates |
 
 Each dimension is not a label or a scalar. It's a `BehavioralDistribution`
-([`distribution.py`](src/panmind/distribution.py)): a probability over
+([`distribution.py`](src/helios_mcp/distribution.py)): a probability over
 that dimension's discrete states, always summing to 1.0. A persona that is
 "mostly terse but sometimes thorough" is `{terse: 0.6, thorough: 0.3, ...}`,
 not a single string.
 
-PanMind keeps two such distributions per dimension per persona: a `fingerprint`
+Helios keeps two such distributions per dimension per persona: a `fingerprint`
 (what the agent actually did, across every turn, diagnostics only) and an
 `endorsed` posterior (the style the user endorses, built from a Dirichlet
 prior centered on the declared profile plus evidence from observed turns,
@@ -64,7 +64,7 @@ just noise, and whether a proposal is a mild suggestion or a strong one.
 ### Identity hierarchy
 
 Profiles resolve through four levels: species, domain, user, session
-(`IdentityHierarchy` in [`hierarchy.py`](src/panmind/hierarchy.py)).
+(`IdentityHierarchy` in [`hierarchy.py`](src/helios_mcp/hierarchy.py)).
 A species-level base blends with an optional domain persona, then an
 optional per-user adaptation, then an optional per-session override. Each
 blend step is a mixture, `M(x) = w · parent(x) + (1-w) · child(x)`, where the
@@ -79,13 +79,13 @@ toward the parent; a highly specialized child dominates.
 
 ### Drift and negotiation
 
-[`drift.py`](src/panmind/drift.py) measures, per dimension, the Jensen-Shannon
+[`drift.py`](src/helios_mcp/drift.py) measures, per dimension, the Jensen-Shannon
 divergence between the endorsed posterior mean and the declared profile, plus
 a credibility check via seeded Dirichlet sampling. A dimension can surface as
 a **suggestion** (lower credibility bar) or a **strong proposal** (higher bar),
 phrased as suggestions either way so a plain "no" is a complete answer. A
 small, well-supported move auto-accepts silently; a bigger one goes through
-[`negotiation.py`](src/panmind/negotiation.py), which persists a proposal
+[`negotiation.py`](src/helios_mcp/negotiation.py), which persists a proposal
 with an id, writes a natural-language summary, and waits. Nothing is written
 until a human (or the calling agent, on the human's behalf) accepts it by that
 id, at which point the target profile is written to the persona's user-level
@@ -101,7 +101,7 @@ waiting on volume alone. And a dimension that `init` or `import` took directly
 from a declared source (`CLAUDE.md`, the active output style, recorded as
 `declared_dimensions` on the profile) only moves on those same explicit
 signals: an uncorrected turn that merely matches or drifts from a declared
-dimension carries no endorsed weight there, so passing on PanMind's own
+dimension carries no endorsed weight there, so passing on Helios's own
 rendered suggestion can't quietly outvote what you wrote down yourself.
 `status` marks these dimensions `declared: explicit signals only`. Exact
 thresholds live in `drift.DriftConfig` and are documented in
@@ -109,7 +109,7 @@ thresholds live in `drift.DriftConfig` and are documented in
 
 ## MCP tools
 
-The server ([`src/panmind/server.py`](src/panmind/server.py)) is built on the
+The server ([`src/helios_mcp/server.py`](src/helios_mcp/server.py)) is built on the
 `mcp` 2.x SDK. It serves the 2026-07-28 protocol (stateless, `server/discover`)
 next to the `initialize` handshake of 2024-11-05 through 2025-11-25, and
 exposes exactly **7 tools**. Every tool publishes an input schema with bounds,
@@ -118,38 +118,38 @@ an output schema, a title and behavior hints. A failure comes back as an
 
 | Tool | Parameters | What it does |
 |---|---|---|
-| `list_personas` | `cursor`, `limit` | Lists persona names under `PANMIND_DIR/personas`, sorted, a page at a time (`next_cursor`). |
+| `list_personas` | `cursor`, `limit` | Lists persona names under `HELIOS_DIR/personas`, sorted, a page at a time (`next_cursor`). |
 | `get_behavioral_context` | `persona_name`, `model` | Resolves the 4-level hierarchy for the persona and renders it as system-prompt text. |
 | `observe_interaction` | `persona_name`, `messages`, `session_id` | Turns conversation messages into observations, appends them to the persona's ledger, re-renders `rendered/<persona>.md` and reports current drift. A confident, small drift is accepted silently, which rewrites the user profile and git-commits it, so the tool is marked destructive. |
 | `get_drift_report` | `persona_name` | Computes endorsed drift against the declared profile: a natural-language summary, per-dimension detail, fingerprint diagnostics, and the id of any pending proposal with its tier (suggestion/strong). |
 | `negotiate_update` | `proposal_id`, `decision` (`accept`/`reject`), `persona_name`, `reason`, `accepted_dimensions` | Accepts a proposal by id (writes the persona's user-level YAML and git-commits it) or records a rejection with a per-dimension cooldown. Without `decision`, a client that supports form elicitation asks the user (accept or reject, and which dimensions); declining or cancelling the form changes nothing. |
-| `import_profile` | `source_path`, `persona_name` | Parses a personality file (e.g. `CLAUDE.md`) and creates a new persona with projected distributions. `source_path` must resolve, symlinks included, to a regular file of at most 256 KiB inside the import root: `PANMIND_IMPORT_ROOT` when set, else the directory the server started in. Results carry the source file name and a path relative to `PANMIND_DIR`. |
+| `import_profile` | `source_path`, `persona_name` | Parses a personality file (e.g. `CLAUDE.md`) and creates a new persona with projected distributions. `source_path` must resolve, symlinks included, to a regular file of at most 256 KiB inside the import root: `HELIOS_IMPORT_ROOT` when set, else the directory the server started in. Results carry the source file name and a path relative to `HELIOS_DIR`. |
 | `export_profile` | `persona_name`, `format` (`yaml`/`json`/`soulspec`), `dimensions` | Exports a resolved profile, optionally filtered to specific dimensions. |
 
-The server also offers its two skills (`panmind` and `panmind-observer`) over
+The server also offers its two skills (`helios-mcp` and `helios-observer`) over
 MCP: as `skill://` resources in every protocol era, and through the
 `io.modelcontextprotocol/skills` extension (`skills/list`, `skills/get`) on
 2026-07-28 connections.
 
 ## Delivery
 
-PanMind ships on three surfaces:
+Helios ships on three surfaces:
 
 - **MCP registry**: [`server.json`](server.json) describes the PyPI package
   for the MCP registry.
-- **Claude Code plugin**: [`panmind-plugin/`](panmind-plugin/) bundles the
+- **Claude Code plugin**: [`helios-plugin/`](helios-plugin/) bundles the
   MCP server config (`.mcp.json`), observation hooks (`hooks/`), a skill
-  (`skills/panmind/SKILL.md`), and an observer agent (`agents/`).
-- **Standalone skill**: [`panmind-skill/`](panmind-skill/) has just the MCP
+  (`skills/helios/SKILL.md`), and an observer agent (`agents/`).
+- **Standalone skill**: [`helios-skill/`](helios-skill/) has just the MCP
   config and `SKILL.md`, for lighter-weight adoption without the hooks.
 - **Marketplace entry**: [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json)
-  lists `panmind-plugin/` as an installable plugin. The manifest lives at the
+  lists `helios-plugin/` as an installable plugin. The manifest lives at the
   repo root, not in a nested `marketplace/` directory, because a marketplace
   plugin `source` must resolve inside the marketplace's own root. A source
   pointing anywhere outside that root, symlink or plain relative path, is
   rejected at install.
 
-The package also installs a console script: `panmind = panmind.cli:main`.
+The package also installs a console script: `helios-mcp = helios_mcp.cli:main`.
 
 ## Install and run
 
@@ -157,43 +157,43 @@ Requires Python ≥ 3.13, managed with [uv](https://docs.astral.sh/uv/). Not on
 PyPI yet, so install from a local checkout.
 
 ```bash
-git clone https://github.com/PanStudio/panmind
-cd panmind
+git clone https://github.com/akougkas/helios-mcp
+cd helios-mcp
 uv sync
-uv run panmind --verbose      # starts the MCP server over stdio
-uv run panmind init           # onboard: import CLAUDE.md + the active output style
+uv run helios-mcp --verbose      # starts the MCP server over stdio
+uv run helios-mcp init           # onboard: import CLAUDE.md + the active output style
 ```
 
-On first run, `panmind` bootstraps `~/.panmind/` (or `$PANMIND_DIR`): it
+On first run, `helios-mcp` bootstraps `~/.helios/` (or `$HELIOS_DIR`): it
 creates `base/`, `personas/`, `learned/`, `temporary/`, initializes a git
 repo there, and copies the default species profile and `developer`/
-`researcher`/`writer` domain personas. `panmind init` goes further: it
+`researcher`/`writer` domain personas. `helios-mcp init` goes further: it
 imports the active `CLAUDE.md` and output style into a persona's user level
 as the authoritative starting profile and sets it as the default.
 
 Both delivery surfaces below ship a `.mcp.json` that resolves the server via
-`uvx --from "${PANMIND_SOURCE:-panmind}" panmind`. Point `PANMIND_SOURCE`
+`uvx --from "${HELIOS_SOURCE:-helios-mcp}" helios`. Point `HELIOS_SOURCE`
 at a local checkout to use it before it's published:
 
 ```bash
-export PANMIND_SOURCE=/path/to/panmind
+export HELIOS_SOURCE=/path/to/helios
 ```
 
 ### CLI
 
-Beyond running the server, `panmind` has subcommands:
+Beyond running the server, `helios-mcp` has subcommands:
 
 ```bash
-uv run panmind init [persona] --home PATH --project-dir PATH
+uv run helios-mcp init [persona] --home PATH --project-dir PATH
                                           # onboard: import CLAUDE.md + the active output
                                           # style into persona's user level, set default
-uv run panmind status                    # print resolved profiles, evidence, pending proposals
-uv run panmind negotiate <persona>       # show a drift report and accept/reject it
-uv run panmind persona default [name]    # show, or set, the default persona
-uv run panmind render [persona]          # write rendered/<persona>.md (SessionStart context)
-uv run panmind export <persona> --format yaml|json|soulspec
-uv run panmind import <path> --persona NAME
-uv run panmind ingest --persona NAME --session-id ID --transcript PATH [--final]
+uv run helios-mcp status                    # print resolved profiles, evidence, pending proposals
+uv run helios-mcp negotiate <persona>       # show a drift report and accept/reject it
+uv run helios-mcp persona default [name]    # show, or set, the default persona
+uv run helios-mcp render [persona]          # write rendered/<persona>.md (SessionStart context)
+uv run helios-mcp export <persona> --format yaml|json|soulspec
+uv run helios-mcp import <path> --persona NAME
+uv run helios-mcp ingest --persona NAME --session-id ID --transcript PATH [--final]
                                           # internal: labels a transcript into the ledger, run by the plugin's hooks
 ```
 
@@ -201,12 +201,12 @@ uv run panmind ingest --persona NAME --session-id ID --transcript PATH [--final]
 
 | Variable | Effect |
 |---|---|
-| `PANMIND_DIR` | Where profiles, the ledger and proposals live. Default `~/.panmind`. |
-| `PANMIND_SOURCE` | Local checkout path for `uvx --from`, so the plugin's `.mcp.json` can run an unpublished build. |
-| `PANMIND_LLM` | Set to `0` to skip the Haiku batch labeler; heuristic labels stay authoritative. Same as `llm: false` in `PANMIND_DIR/config.yaml`. |
-| `PANMIND_PERSONA` | Overrides persona resolution in the plugin's hooks, ahead of a `.panmind-persona` file or the stored default. |
-| `PANMIND_DISABLE` | Set to `1` to make every hook and the Haiku subprocess a no-op. The labeler subprocess sets this on itself so it never re-triggers PanMind's own hooks. |
-| `PANMIND_TRUST_HEADLESS` | Set to `1` to make a headless `claude -p` session's user turns count as the person's own feedback instead of machine input. For scripted lab sessions only; system, notification, peer, coordinator and scheduled input are still always treated as machine input regardless of this variable. |
+| `HELIOS_DIR` | Where profiles, the ledger and proposals live. Default `~/.helios`. |
+| `HELIOS_SOURCE` | Local checkout path for `uvx --from`, so the plugin's `.mcp.json` can run an unpublished build. |
+| `HELIOS_LLM` | Set to `0` to skip the Haiku batch labeler; heuristic labels stay authoritative. Same as `llm: false` in `HELIOS_DIR/config.yaml`. |
+| `HELIOS_PERSONA` | Overrides persona resolution in the plugin's hooks, ahead of a `.helios-persona` file or the stored default. |
+| `HELIOS_DISABLE` | Set to `1` to make every hook and the Haiku subprocess a no-op. The labeler subprocess sets this on itself so it never re-triggers Helios's own hooks. |
+| `HELIOS_TRUST_HEADLESS` | Set to `1` to make a headless `claude -p` session's user turns count as the person's own feedback instead of machine input. For scripted lab sessions only; system, notification, peer, coordinator and scheduled input are still always treated as machine input regardless of this variable. |
 
 ## Project status
 

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from panmind.server import create_server
+from helios_mcp.server import create_server
 
 EXPECTED_HINTS = {
     "list_personas": {
@@ -55,9 +55,9 @@ EXPECTED_HINTS = {
 
 
 @pytest.fixture
-async def registered_tools(temp_panmind_dir: Path) -> dict:
-    """Return the {name: Tool} mapping registered on a fresh PanMind server."""
-    mcp = await create_server(temp_panmind_dir)
+async def registered_tools(temp_helios_dir: Path) -> dict:
+    """Return the {name: Tool} mapping registered on a fresh Helios server."""
+    mcp = await create_server(temp_helios_dir)
     return {tool.name: tool for tool in await mcp.list_tools()}
 
 
@@ -93,10 +93,10 @@ async def test_tool_publishes_non_empty_output_schema(
 
 
 @pytest.mark.parametrize("tool_name", sorted(EXPECTED_HINTS))
-async def test_only_import_reaches_outside_panmind_dir(
+async def test_only_import_reaches_outside_helios_dir(
     registered_tools: dict, tool_name: str
 ) -> None:
     """import_profile reads a file the caller names; every other tool stays
-    inside the local PanMind directory."""
+    inside the local Helios directory."""
     expected = tool_name == "import_profile"
     assert registered_tools[tool_name].annotations.open_world_hint is expected
