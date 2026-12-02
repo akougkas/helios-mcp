@@ -275,6 +275,40 @@ class TestPluginInstallReadiness:
                 )
 
 
+class TestStandaloneSkillReadiness:
+    """Validate the standalone skill package."""
+
+    SKILL_DIR = Path(__file__).parent.parent / "panmind-skill"
+
+    def test_skill_md_has_frontmatter(self):
+        content = (self.SKILL_DIR / "SKILL.md").read_text()
+        assert content.startswith("---\n")
+        assert "name: panmind" in content
+
+    def test_mcp_json_has_server(self):
+        config = json.loads((self.SKILL_DIR / ".mcp.json").read_text())
+        assert config["mcpServers"]["panmind"]["command"] == "uvx"
+
+    def test_skill_matches_plugin_except_tool_prefix(self):
+        """The two SKILL.md files are deliberately not byte-identical: a
+        plugin-loaded MCP server's tools are named
+        mcp__plugin_<plugin>_<server>__<tool>, while the same server
+        configured directly (as the standalone skill's own .mcp.json
+        does) is named mcp__<server>__<tool>, with no plugin_ component.
+        Confirmed against current docs. Everything else must match."""
+        plugin_skill = (PLUGIN_DIR / "skills" / "panmind" / "SKILL.md").read_text()
+        standalone_skill = (self.SKILL_DIR / "SKILL.md").read_text()
+        normalized_plugin = plugin_skill.replace("mcp__plugin_panmind_panmind__", "mcp__panmind__")
+        assert normalized_plugin == standalone_skill
+
+    def test_mcp_matches_plugin_except_server_command(self):
+        """Both .mcp.json files launch the same server the same way —
+        this only guards against the two configs drifting apart."""
+        plugin_mcp = json.loads((PLUGIN_DIR / ".mcp.json").read_text())
+        standalone_mcp = json.loads((self.SKILL_DIR / ".mcp.json").read_text())
+        assert plugin_mcp == standalone_mcp
+
+
 class TestCLIBootstrapAndStatus:
     """Validate CLI commands work correctly for fresh installs."""
 

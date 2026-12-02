@@ -13,6 +13,7 @@ from packaging.version import Version
 
 REPO_ROOT = Path(__file__).parent.parent
 PLUGIN_DIR = REPO_ROOT / "panmind-plugin"
+SKILL_DIR = REPO_ROOT / "panmind-skill"
 
 # Deliberately no plain "does this file/dir exist" test class here: every
 # fixture below (manifest, hooks, skill_content, ...) reads the same paths
@@ -400,15 +401,19 @@ class TestObserverAgent:
 
 
 # ---------------------------------------------------------------------------
-# Canonical skill sources
+# 3.7 Standalone skill package
 # ---------------------------------------------------------------------------
 
 
 class TestSkillSources:
     """src/panmind/skills/ is the one source. The server serves it over MCP;
-    the plugin copies are derived from it."""
+    the copies a plugin or skill install reads are derived from it."""
 
     CANONICAL = REPO_ROOT / "src" / "panmind" / "skills"
+
+    def test_standalone_skill_is_the_canonical_skill(self):
+        canonical = (self.CANONICAL / "panmind" / "SKILL.md").read_text()
+        assert (SKILL_DIR / "SKILL.md").read_text() == canonical
 
     def test_plugin_skill_is_canonical_with_plugin_tool_prefix(self):
         canonical = (self.CANONICAL / "panmind" / "SKILL.md").read_text()
@@ -420,3 +425,21 @@ class TestSkillSources:
         canonical = (self.CANONICAL / "panmind-observer" / "SKILL.md").read_text()
         agent = (PLUGIN_DIR / "agents" / "panmind-observer.md").read_text()
         assert agent == canonical
+
+
+class TestStandaloneSkill:
+    def test_skill_md_matches_plugin_except_tool_prefix(self):
+        """Deliberately not byte-identical: a plugin-loaded MCP server's
+        tools are named mcp__plugin_<plugin>_<server>__<tool>, while the
+        same server configured directly (as this standalone skill's own
+        .mcp.json does) is named mcp__<server>__<tool>. See the matching,
+        more detailed test in test_readiness.py::TestStandaloneSkillReadiness."""
+        plugin_skill = (PLUGIN_DIR / "skills" / "panmind" / "SKILL.md").read_text()
+        standalone_skill = (SKILL_DIR / "SKILL.md").read_text()
+        normalized_plugin = plugin_skill.replace("mcp__plugin_panmind_panmind__", "mcp__panmind__")
+        assert normalized_plugin == standalone_skill
+
+    def test_mcp_json_matches_plugin(self):
+        plugin_mcp = json.loads((PLUGIN_DIR / ".mcp.json").read_text())
+        standalone_mcp = json.loads((SKILL_DIR / ".mcp.json").read_text())
+        assert plugin_mcp == standalone_mcp

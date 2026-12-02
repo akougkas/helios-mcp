@@ -3,7 +3,8 @@
 ``panmind/skills/<name>/SKILL.md`` is the one copy of each skill's text. The
 server publishes it as ``skill://panmind/<name>/SKILL.md`` through
 ``skills/list``, ``skills/get`` and ``resources/read``; the Claude Code plugin
-carries derived copies that the test suite checks against it.
+and the standalone skill carry derived copies that the test suite checks
+against it.
 """
 
 from __future__ import annotations

@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-- Retired: persona curation moves to PanCode memory; panmind-skill/ and the Helios-era vision spec are removed.
 - The MCP server moved from FastMCP to the `mcp` 2.x SDK. It serves the
   2026-07-28 protocol (stateless, `server/discover`) beside the `initialize`
   handshake of 2024-11-05 through 2025-11-25, publishes tool listings as
