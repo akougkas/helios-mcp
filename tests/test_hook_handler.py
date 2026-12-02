@@ -263,7 +263,7 @@ class TestHookHandlerPersonaResolution:
         _run_handler("post-tool", {"tool_name": "Read", "cwd": str(root)}, helios_dir)
         assert (helios_dir / "observations" / "hooks" / "reviewer.jsonl").exists()
 
-    def test_helios_agent_selects_agent_entry(self, helios_dir, tmp_path):
+    def test_shell_helios_agent_is_ignored(self, helios_dir, tmp_path):
         root = tmp_path / "proj"
         root.mkdir()
         (root / ".helios.yaml").write_text(
@@ -271,7 +271,9 @@ class TestHookHandlerPersonaResolution:
             "  other:\n    persona: writer\n")
         _run_handler("post-tool", {"tool_name": "Read", "cwd": str(root)},
                      helios_dir, extra_env={"HELIOS_AGENT": "other"})
-        assert (helios_dir / "observations" / "hooks" / "writer.jsonl").exists()
+        # Hooks run only in Claude Code, as the server and ingest assume.
+        assert (helios_dir / "observations" / "hooks" / "reviewer.jsonl").exists()
+        assert not (helios_dir / "observations" / "hooks" / "writer.jsonl").exists()
 
     def test_helios_project_env_selects_project(self, helios_dir, tmp_path):
         root = tmp_path / "proj"

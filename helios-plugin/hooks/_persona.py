@@ -2,8 +2,8 @@
 
 Resolves the persona through the same scope resolver the server uses
 (helios_mcp.scope.resolve), so a hook records observations under the
-persona the server would pick: the calling agent is HELIOS_AGENT (else
-claude-code), the project is HELIOS_PROJECT or the nearest .helios.yaml
+persona the server would pick: the calling agent is claude-code, the
+project is HELIOS_PROJECT or the nearest .helios.yaml
 at or above the hook's cwd. With no scoped persona it falls back to
 HELIOS_DIR/default_persona, then "default", as HeliosService.persona does.
 
@@ -12,6 +12,8 @@ helios_mcp is importable. Hooks must never block, so any failure yields
 the default persona.
 """
 
+import hashlib
+import json
 import os
 from pathlib import Path
 
@@ -41,17 +43,33 @@ def _has_scope_file(cwd: str, helios_dir: Path) -> bool:
     return any((d / ".helios.yaml").is_file() for d in (here, *here.parents))
 
 
-def render_key(cwd: str, persona: str) -> str:
-    """The rendered-file name the server writes for this session's scope:
-    ``helios_mcp.scope.scope_key`` over HELIOS_AGENT (else claude-code) and
-    the resolved project path, as ``HeliosService.key`` computes it."""
-    try:
-        from helios_mcp import scope as scopes
+def _project_dir(cwd: str) -> Path | None:
+    """``helios_mcp.scope.find_project``, inlined: HELIOS_PROJECT, else the
+    nearest directory holding .helios.yaml at or above ``cwd``."""
+    explicit = os.environ.get("HELIOS_PROJECT", "").strip()
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    here = Path(cwd or os.getcwd()).resolve()
+    return next((d for d in (here, *here.parents)
+                 if (d / ".helios.yaml").is_file()), None)
 
-        env = os.environ
-        agent = scopes.detect_agent(env) or DEFAULT_AGENT
-        project = scopes.find_project(Path(cwd) if cwd else None, env)
-        return scopes.scope_key(persona, agent, str(project) if project else None)
+
+def render_key(cwd: str, persona: str) -> str:
+    """The rendered-file name the server writes for this Claude Code
+    session's scope, as ``helios_mcp.scope.scope_key`` computes it over
+    claude-code and the resolved project path.
+
+    Inlined with hashlib and json because SessionStart blocks the session:
+    importing helios_mcp.scope here costs ~140 ms. A test pins it to
+    scope_key. The agent is always claude-code, as the shipped .mcp.json and
+    the ingest hook set it, whatever HELIOS_AGENT the user's shell carries.
+    """
+    try:
+        project = _project_dir(cwd)
+        digest = hashlib.sha256(json.dumps(
+            [persona, DEFAULT_AGENT, str(project) if project else None]
+        ).encode()).hexdigest()[:16]
+        return f"{persona[:28]}-s-{digest}"
     except Exception:  # noqa: BLE001 - a hook must never block
         return persona
 
@@ -66,7 +84,7 @@ def resolve_persona(cwd: str, helios_dir: Path) -> str:
         from helios_mcp import scope as scopes
 
         env = os.environ
-        agent = scopes.detect_agent(env) or DEFAULT_AGENT
+        agent = DEFAULT_AGENT
         start = Path(cwd) if cwd else None
         project = scopes.find_project(start, env)
         scoped = scopes.resolve(helios_dir, agent, project).persona

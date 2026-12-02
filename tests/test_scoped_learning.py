@@ -216,3 +216,29 @@ def test_malformed_project_file_fails_only_scope_tools(tmp_path: Path) -> None:
     assert _ledger_count(tmp_path, PERSONA) == 3
     with pytest.raises(ScopeError):
         svc.scope()
+
+
+@pytest.mark.parametrize("project", [None, "alpha"])
+@pytest.mark.parametrize("persona", [PERSONA, "x" * 50])
+def test_hook_render_key_matches_server(tmp_path: Path, persona: str,
+                                        project: str | None,
+                                        monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib.util
+
+    path = (Path(__file__).resolve().parent.parent / "helios-plugin" / "hooks"
+            / "_persona.py")
+    spec = importlib.util.spec_from_file_location("_persona_pin", path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    cwd = tmp_path / "work"
+    if project:
+        (cwd / project / "sub").mkdir(parents=True)
+        (cwd / project / ".helios.yaml").write_text("version: 1\n")
+        cwd = cwd / project / "sub"
+    else:
+        cwd.mkdir()
+    monkeypatch.setenv("HELIOS_AGENT", "codex")  # the hook ignores the shell
+    svc = HeliosService(tmp_path / "h", agent="claude-code",
+                        project=(cwd.parent if project else None))
+    assert mod.render_key(str(cwd), persona) == svc.key(persona)
