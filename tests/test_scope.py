@@ -283,3 +283,62 @@ def test_cli_set_without_project_targets_nearest_project(
     assert r.exit_code == 0, r.output
     assert "near" in (proj / ".helios.yaml").read_text()
     assert not (sub / ".helios.yaml").exists()
+
+
+@pytest.mark.parametrize(
+    ("raw", "agent", "expected"),
+    [
+        ("- a\n- b\n", None, "top level must be a mapping"),
+        ("agents:\n  codex: hello\n", "codex", "agents.codex must be a mapping"),
+        ("version: 2\n", None, "unsupported version"),
+        ("llm:\n  provider: x\n", None, "unknown keys"),
+    ],
+)
+def test_write_entry_rejects_malformed_existing(
+    tmp_path: Path, raw: str, agent: str | None, expected: str
+) -> None:
+    from click.testing import CliRunner
+
+    from helios_mcp.cli import main
+    from helios_mcp.scope import ScopeError, write_entry
+
+    path = tmp_path / PROJECT_CONFIG
+    path.write_text(raw, encoding="utf-8")
+    with pytest.raises(ScopeError, match=expected):
+        write_entry(path, agent, intent="new")
+    # CLI surfaces ScopeError as ClickException, never a traceback.
+    args = ["scope", "set", "--project", str(tmp_path), "--intent", "new"]
+    if agent:
+        args += ["--agent", agent]
+    res = CliRunner().invoke(main, args)
+    assert res.exit_code != 0
+    assert expected in res.output
+    assert "Traceback" not in res.output
+
+
+def test_write_entry_handles_null_agents(tmp_path: Path) -> None:
+    from helios_mcp.scope import load_file, write_entry
+
+    path = tmp_path / PROJECT_CONFIG
+    path.write_text("version: 1\nagents: null\n", encoding="utf-8")
+    write_entry(path, "codex", intent="direct")
+    layers = load_file(path, "project", "codex")
+    assert any(la.source == "project:codex" and la.intent == "direct" for la in layers)
+
+
+def test_load_file_rejects_bool_version_and_unknown_agent_keys(tmp_path: Path) -> None:
+    from helios_mcp.scope import ScopeError, load_file
+
+    bool_ver = tmp_path / "bool.yaml"
+    bool_ver.write_text("version: true\nintent: hi\n", encoding="utf-8")
+    with pytest.raises(ScopeError, match="unsupported version"):
+        load_file(bool_ver, "project", "codex")
+
+    bad_key = tmp_path / "bad_agent_key.yaml"
+    bad_key.write_text(
+        "version: 1\nagents:\n  other:\n    bogus: 1\n", encoding="utf-8"
+    )
+    with pytest.raises(ScopeError, match="unknown keys"):
+        load_file(bad_key, "project", "codex")
+
+

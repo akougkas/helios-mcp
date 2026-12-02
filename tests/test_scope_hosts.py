@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import tomllib
 from pathlib import Path
@@ -23,6 +24,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from .test_host_integration import (
+    REPO_ROOT,
     SERVER_ID,
     write_claude_config,
     write_codex_config,
@@ -100,34 +102,35 @@ def _write_scopes(helios_dir: Path, project_dir: Path) -> None:
     )
 
 
-def _generate_and_parse_host_env(
+def _generate_and_parse_host_launch(
     host: str,
     config_root: Path,
     helios_dir: Path,
-    project_dir: Path,
-) -> dict[str, str]:
-    """Generate the host's native MCP config and read back its ``env`` block."""
-    extra_env = {
-        "HELIOS_DIR": str(helios_dir),
-        "HELIOS_PROJECT": str(project_dir),
-    }
+) -> tuple[str, list[str], dict[str, str]]:
+    """Generate the host's native MCP config and read back ``(command, args, env)``."""
+    extra_env = {"HELIOS_DIR": str(helios_dir)}
+    source = str(REPO_ROOT)
     if host == "claude-code":
-        path = write_claude_config(config_root, env_vars=extra_env)
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return dict(data["mcpServers"][SERVER_ID]["env"])
+        path = write_claude_config(config_root, source=source, env_vars=extra_env)
+        entry = json.loads(path.read_text(encoding="utf-8"))["mcpServers"][SERVER_ID]
+        return str(entry["command"]), list(entry["args"]), dict(entry["env"])
     if host == "codex":
-        path = write_codex_config(config_root / "codex_home", env_vars=extra_env)
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-        return dict(data["mcp_servers"][SERVER_ID]["env"])
+        path = write_codex_config(
+            config_root / "codex_home", source=source, env_vars=extra_env
+        )
+        entry = tomllib.loads(path.read_text(encoding="utf-8"))["mcp_servers"][SERVER_ID]
+        return str(entry["command"]), list(entry["args"]), dict(entry["env"])
     if host == "copilot":
-        path = write_copilot_config(config_root / "copilot_home", env_vars=extra_env)
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return dict(data["mcpServers"][SERVER_ID]["env"])
+        path = write_copilot_config(
+            config_root / "copilot_home", source=source, env_vars=extra_env
+        )
+        entry = json.loads(path.read_text(encoding="utf-8"))["mcpServers"][SERVER_ID]
+        return str(entry["command"]), list(entry["args"]), dict(entry["env"])
     if host == "pancode":
-        path = write_pancode_config(config_root, env_vars=extra_env)
+        path = write_pancode_config(config_root, source=source, env_vars=extra_env)
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         entry = next(s for s in data["servers"] if s["id"] == SERVER_ID)
-        return dict(entry["env"])
+        return str(entry["command"]), list(entry["args"]), dict(entry["env"])
     raise ValueError(f"unknown host: {host}")
 
 
@@ -151,19 +154,32 @@ async def test_host_config_stdio_scope_and_context(host: str, tmp_path: Path) ->
     config_root.mkdir()
     _write_scopes(helios_dir, project_dir)
 
-    host_env = _generate_and_parse_host_env(host, config_root, helios_dir, project_dir)
+    command, args, host_env = _generate_and_parse_host_launch(
+        host, config_root, helios_dir
+    )
     assert host_env["HELIOS_AGENT"] == host
+    assert "HELIOS_PROJECT" not in host_env
 
+    resolved_cmd = shutil.which(command)
+    assert resolved_cmd is not None, f"{command} binary must be on PATH"
     server_env = {
-        "PATH": os.environ.get("PATH", ""),
-        "HOME": str(tmp_path),
-        **host_env,
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith("HELIOS_") and k != "CLAUDECODE"
     }
+    server_env.update(
+        {
+            "HOME": str(tmp_path),
+            "UV_PYTHON": sys.executable,
+            "UV_TOOL_DIR": str(tmp_path / "uv-tools"),
+            **host_env,
+        }
+    )
     params = StdioServerParameters(
-        command=sys.executable,
-        args=["-m", "helios_mcp.cli"],
+        command=resolved_cmd,
+        args=args,
         env=server_env,
-        cwd=str(tmp_path),
+        cwd=str(project_dir),
     )
 
     spec = HOST_SPEC[host]

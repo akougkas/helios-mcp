@@ -23,7 +23,10 @@
   existing unscoped data loads as that aggregate with no migration.
   `get_behavioral_context` and `observe_interaction` use the caller's scope.
 - Host guides for Claude Code, Codex, Copilot CLI and PanCode, proven by
-  scratch-home integration tests.
+  scratch-home integration tests. In CI, config format checks, shipped
+  plugin/doc-snippet checks, and stdio scope tests run; live host CLI
+  `mcp list` probes are local-only and skip automatically when `claude`,
+  `codex`, `copilot`, or `pancode` are not installed.
 - Dependencies upgraded (click 8.5, pydantic 2.14, ruff 0.17, mypy 2.4).
 - The MCP server moved from FastMCP to the `mcp` 2.x SDK. It serves the
   2026-07-28 protocol (stateless, `server/discover`) beside the `initialize`
