@@ -268,10 +268,18 @@ def scope_set_command(agent: str | None, project: Path | None, user: bool,
     root = Path(helios_dir or ctx.find_root().obj["helios_dir"])
     # Without --project, write where the server reads: HELIOS_PROJECT or the
     # nearest .helios.yaml above the working directory, else the working directory.
-    path = (root / USER_CONFIG if user
-            else (project or find_project() or Path.cwd()) / PROJECT_CONFIG)
+    if user:
+        proj_dir: Path | None = None
+        path = root / USER_CONFIG
+    else:
+        proj_dir = (project or find_project() or Path.cwd()).resolve()
+        path = proj_dir / PROJECT_CONFIG
     try:
         write_entry(path, agent, persona=persona, intent=intent, lock_dir=root)
+        svc = HeliosService(root, agent=agent, project=proj_dir)
+        if user:
+            svc.project = None
+        svc.render(persona)
     except (ScopeError, SecurityError) as e:
         raise click.ClickException(str(e)) from e
     where = f"agents.{agent}" if agent else "top level"

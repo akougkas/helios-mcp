@@ -7,6 +7,7 @@ persona's resolved profile may have changed.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from dataclasses import replace
 from pathlib import Path
@@ -231,8 +232,9 @@ class HeliosService:
         The persona file is the global aggregate with no scope, so it never
         carries one project's intent into another. The scope file adds this
         caller's intent, overlays and learned layer; the hook derives the same
-        key and prefers it. A malformed scope file skips only the scope file:
-        rendering runs after every evaluation and must not fail there.
+        key and prefers it. A malformed scope file deletes any stale scope file
+        and keeps only the global persona file: rendering runs after every
+        evaluation and must not fail there.
         The hook does not know which model the session will run, so the files
         carry the blocks for the most observed models. Returns the file the
         caller's session reads.
@@ -244,12 +246,14 @@ class HeliosService:
         key = self.key(persona)
         if key is None:
             return path
+        scoped = persona_path(rendered, key, ".md")
         try:
             scope = self.scope()
         except scopes.ScopeError as exc:
             logger.warning("not rendering scope %s: %s", key, exc)
+            with contextlib.suppress(OSError):
+                scoped.unlink(missing_ok=True)
             return path
-        scoped = persona_path(rendered, key, ".md")
         atomic_write_text(scoped, self.render_text(persona, scope=scope) + "\n")
         return scoped
 
