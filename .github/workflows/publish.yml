@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/p/helios
+      url: https://pypi.org/p/helios-mcp
     permissions:
       id-token: write
     steps:
