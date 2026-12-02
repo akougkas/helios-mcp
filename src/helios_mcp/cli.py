@@ -271,7 +271,7 @@ def scope_set_command(agent: str | None, project: Path | None, user: bool,
     path = (root / USER_CONFIG if user
             else (project or find_project() or Path.cwd()) / PROJECT_CONFIG)
     try:
-        write_entry(path, agent, persona=persona, intent=intent)
+        write_entry(path, agent, persona=persona, intent=intent, lock_dir=root)
     except (ScopeError, SecurityError) as e:
         raise click.ClickException(str(e)) from e
     where = f"agents.{agent}" if agent else "top level"
