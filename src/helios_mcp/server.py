@@ -301,7 +301,7 @@ def _confirmation_form(persona: str, proposal: Proposal,
     schema = create_model(
         "NegotiationChoice",
         __base__=NegotiationChoice,
-        dimensions=(picks, Field(
+        dimensions=(picks, Field(  # type: ignore[arg-type]
             default=offered, min_length=1, title="Dimensions",
             description="Which proposed changes this decision applies to")),
     )
