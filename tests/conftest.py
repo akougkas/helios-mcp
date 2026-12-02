@@ -25,6 +25,9 @@ def _no_model_calls(monkeypatch):
     monkeypatch.setenv("HELIOS_LLM", "0")
     # A lab shell's trust setting must not leak into provenance tests.
     monkeypatch.delenv("HELIOS_TRUST_HEADLESS", raising=False)
+    # Scope comes from the shell; results must not depend on it.
+    for var in ("HELIOS_AGENT", "CLAUDECODE", "HELIOS_PROJECT"):
+        monkeypatch.delenv(var, raising=False)
 
 
 @asynccontextmanager

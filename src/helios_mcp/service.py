@@ -232,7 +232,8 @@ class HeliosService:
         """
         persona = self.persona(name)
         path = persona_path(self.helios_dir / "rendered", persona, ".md")
-        atomic_write_text(path, self.render_text(persona, evidence=evidence) + "\n")
+        text = self.render_text(persona, evidence=evidence, scope=self.scope())
+        atomic_write_text(path, text + "\n")
         return path
 
     # -- observation ---------------------------------------------------
@@ -364,7 +365,8 @@ class HeliosService:
         from .exporter import export_dimensions, export_soulspec
 
         persona = self.persona(name)
-        profile = self.negotiator.hierarchy.resolve(persona)
+        profile = self.negotiator.hierarchy.resolve(
+            persona, learned=self.key(persona))
         if fmt == "soulspec":
             return {"persona": persona, "format": fmt,
                     "content": export_soulspec(profile)}
