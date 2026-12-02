@@ -497,6 +497,92 @@ class TestHookHandlerIngestTrigger:
         assert (tmp_path / "logs" / "ingest.log.1").exists()
         assert not log_path.exists()
 
+    def test_stop_passes_claude_code_agent_project_and_cwd(self, tmp_path, monkeypatch):
+        hook_handler = _load_hook_handler_module()
+        calls = []
+        monkeypatch.setattr(subprocess, "run", lambda *a, **k: calls.append((a, k)))
+        monkeypatch.delenv("HELIOS_AGENT", raising=False)
+        monkeypatch.delenv("HELIOS_PROJECT", raising=False)
+
+        project = tmp_path / "proj"
+        subdir = project / "pkg" / "sub"
+        subdir.mkdir(parents=True)
+        (project / ".helios.yaml").write_text("version: 1\n", encoding="utf-8")
+        transcript = tmp_path / "t.jsonl"
+        transcript.write_text("{}\n")
+
+        hook_handler._trigger_ingest(
+            "stop", "developer", "sess-1", str(transcript), tmp_path, cwd=str(subdir)
+        )
+
+        assert len(calls) == 1
+        kwargs = calls[0][1]
+        assert kwargs["env"]["HELIOS_AGENT"] == "claude-code"
+        assert kwargs["env"]["HELIOS_PROJECT"] == str(project.resolve())
+        assert kwargs["cwd"] == str(subdir.resolve())
+
+    def test_session_end_passes_claude_code_agent_project_and_cwd(
+        self, tmp_path, monkeypatch
+    ):
+        hook_handler = _load_hook_handler_module()
+        calls = []
+        monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: calls.append((a, k)))
+        monkeypatch.delenv("HELIOS_AGENT", raising=False)
+        monkeypatch.delenv("HELIOS_PROJECT", raising=False)
+
+        project = tmp_path / "proj"
+        project.mkdir()
+        (project / ".helios.yaml").write_text("version: 1\n", encoding="utf-8")
+        transcript = tmp_path / "t.jsonl"
+        transcript.write_text("{}\n")
+
+        hook_handler._trigger_ingest(
+            "session-end",
+            "developer",
+            "sess-1",
+            str(transcript),
+            tmp_path,
+            cwd=str(project),
+        )
+
+        assert len(calls) == 1
+        kwargs = calls[0][1]
+        assert kwargs["env"]["HELIOS_AGENT"] == "claude-code"
+        assert kwargs["env"]["HELIOS_PROJECT"] == str(project.resolve())
+        assert kwargs["cwd"] == str(project.resolve())
+
+    def test_main_forwards_hook_json_cwd_to_ingest(self, tmp_path, monkeypatch):
+        import io
+
+        hook_handler = _load_hook_handler_module()
+        calls = []
+        monkeypatch.setattr(subprocess, "run", lambda *a, **k: calls.append((a, k)))
+        monkeypatch.setenv("HELIOS_DIR", str(tmp_path / "helios"))
+        monkeypatch.delenv("HELIOS_AGENT", raising=False)
+        monkeypatch.delenv("HELIOS_PROJECT", raising=False)
+
+        project = tmp_path / "proj"
+        project.mkdir()
+        (project / ".helios.yaml").write_text("version: 1\n", encoding="utf-8")
+        transcript = tmp_path / "t.jsonl"
+        transcript.write_text("{}\n")
+
+        payload = {
+            "session_id": "sess-1",
+            "transcript_path": str(transcript),
+            "cwd": str(project),
+        }
+        monkeypatch.setattr(sys, "argv", ["hook-handler.py", "stop"])
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+
+        hook_handler.main()
+
+        assert len(calls) == 1
+        kwargs = calls[0][1]
+        assert kwargs["env"]["HELIOS_AGENT"] == "claude-code"
+        assert kwargs["env"]["HELIOS_PROJECT"] == str(project.resolve())
+        assert kwargs["cwd"] == str(project.resolve())
+
 
 class TestSessionStartContext:
     def _run(self, stdin_data: dict, helios_dir: Path, extra_env: dict | None = None):

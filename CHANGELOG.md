@@ -18,11 +18,13 @@
   overlays, with `agents.<id>` entries selected by `HELIOS_AGENT`. New
   `get_scope` tool; `get_behavioral_context` takes `agent` and returns the
   scope; `helios-mcp scope show|set`.
-- Learning is per scope: each observation carries its agent id and project
-  name, and drift, proposals and accepted changes are kept per persona, agent
-  and project. The global persona stays the aggregate of every scope, and
-  existing unscoped data loads as that aggregate with no migration.
-  `get_behavioral_context` and `observe_interaction` use the caller's scope.
+- Learning is per scope: each observation records its agent id and project,
+  and the learned layer (drift, proposals and accepted changes) is keyed by
+  persona, agent id and the resolved project path so clones with the same
+  directory name stay separate. The global persona stays the aggregate of
+  every scope, and existing unscoped data loads as that aggregate with no
+  migration. `get_behavioral_context`, `observe_interaction` and transcript
+  `ingest` all use the caller's scope.
 - Host guides for Claude Code, Codex, Copilot CLI and PanCode, proven by
   scratch-home integration tests. In CI, config format checks, shipped
   plugin/doc-snippet checks, and stdio scope tests run; live host CLI
