@@ -14,7 +14,7 @@ Not a RAG system, not a preference store, not a static personality file.
 
 ```bash
 uv sync                                    # install deps
-uv run pytest tests/ -q                    # all tests
+uv run pytest tests/ -q                    # all tests (686)
 uv run pytest tests/test_distribution.py   # single file
 uv run pytest -k "js_is_symmetric"         # by name
 uv run pytest --cov=src/panmind            # coverage
