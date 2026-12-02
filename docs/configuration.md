@@ -69,7 +69,7 @@ user < user.agents[a] < project < project.agents[a]
 
 Learned preferences are kept per scope: a persona, the calling agent and the project (keyed by its resolved path, so two clones with the same name learn apart). Each observation records its agent id and project name. Drift, proposals and accepted changes for a scoped session come only from that scope's own observations, so accepting a proposal in one project or agent never changes another's learned layer. A scope's learned layer sits on top of the persona's global learned layer.
 
-The global persona is the aggregate: it receives every observation from every scope, and its drift and proposals are computed over all of them. A session with no agent and no project reads and writes the global persona only. Data recorded before scopes existed has no scope fields and counts as part of that aggregate; nothing needs migrating.
+The global persona is the aggregate: every observation from every scope is appended to its ledger, while scoped sessions evaluate drift and proposals only for their own scope. The global persona's drift and proposals are evaluated over that full aggregate when an unscoped session (no agent and no project) runs. Data recorded before scopes existed has no scope fields and counts as part of that aggregate; nothing needs migrating.
 
 ## Inspecting and editing a scope
 

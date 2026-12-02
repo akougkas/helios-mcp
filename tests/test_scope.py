@@ -316,14 +316,19 @@ def test_write_entry_rejects_malformed_existing(
     assert "Traceback" not in res.output
 
 
-def test_write_entry_handles_null_agents(tmp_path: Path) -> None:
+def test_write_entry_handles_null_agents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from helios_mcp.scope import load_file, write_entry
 
-    path = tmp_path / PROJECT_CONFIG
+    helios_dir = tmp_path / "helios_home"
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+    monkeypatch.setenv("HELIOS_DIR", str(helios_dir))
+    path = project_dir / PROJECT_CONFIG
     path.write_text("version: 1\nagents: null\n", encoding="utf-8")
     write_entry(path, "codex", intent="direct")
     layers = load_file(path, "project", "codex")
     assert any(la.source == "project:codex" and la.intent == "direct" for la in layers)
+    assert not (project_dir / "helios_mcp.lock").exists()
 
 
 def test_load_file_rejects_bool_version_and_unknown_agent_keys(tmp_path: Path) -> None:

@@ -278,13 +278,20 @@ def resolve(helios_dir: Path, agent: str | None = None,
 
 
 def write_entry(path: Path, agent: str | None, *, persona: str | None = None,
-                intent: str | None = None) -> None:
+                intent: str | None = None, lock_dir: Path | None = None) -> None:
     """Set ``persona`` and ``intent`` at the top of ``path`` or under ``agent``."""
     from .atomic_ops import atomic_write_yaml, helios_lock
 
     source = "user" if path.name == USER_CONFIG else "project"
     path.parent.mkdir(parents=True, exist_ok=True)
-    with helios_lock(path.parent):
+    if lock_dir is None:
+        lock_dir = (
+            path.parent
+            if source == "user"
+            else Path(os.environ.get("HELIOS_DIR") or (Path.home() / ".helios"))
+        )
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    with helios_lock(lock_dir):
         data: dict[str, Any] = {}
         if path.is_file():
             try:

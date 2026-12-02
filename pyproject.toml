@@ -57,6 +57,7 @@ packages = ["src/helios_mcp"]
 exclude = [
     "/CLAUDE.md",
     "/.helios-persona",
+    "/.pancode",
     "/uv.lock",
 ]
 
