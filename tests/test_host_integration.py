@@ -209,6 +209,48 @@ def test_helios_source_env_overrides_package_source(
     assert data["servers"][0]["args"] == ["--from", local_source, "helios-mcp"]
 
 
+def _first_fenced_block(doc_path: Path, lang: str) -> str:
+    """Extract the first fenced code block of language ``lang`` from a markdown doc."""
+    text = doc_path.read_text(encoding="utf-8")
+    marker = f"```{lang}\n"
+    start = text.index(marker) + len(marker)
+    end = text.index("\n```", start)
+    return text[start:end]
+
+
+def test_shipped_plugin_mcp_json_matches_contract() -> None:
+    path = REPO_ROOT / "helios-plugin" / ".mcp.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    server = data["mcpServers"][SERVER_ID]
+    assert server["type"] == "stdio"
+    assert server["command"] == DEFAULT_COMMAND
+    assert server["args"][0] == "--from"
+    assert server["args"][-1] == "helios-mcp"
+    assert server["env"]["HELIOS_AGENT"] == "claude-code"
+
+
+def test_host_docs_config_snippets_parse_and_declare_helios() -> None:
+    docs_dir = REPO_ROOT / "docs" / "hosts"
+
+    claude = json.loads(_first_fenced_block(docs_dir / "claude-code.md", "json"))
+    assert claude["mcpServers"][SERVER_ID]["command"] == DEFAULT_COMMAND
+    assert claude["mcpServers"][SERVER_ID]["env"]["HELIOS_AGENT"] == "claude-code"
+
+    codex = tomllib.loads(_first_fenced_block(docs_dir / "codex.md", "toml"))
+    assert codex["mcp_servers"][SERVER_ID]["command"] == DEFAULT_COMMAND
+    assert codex["mcp_servers"][SERVER_ID]["env"]["HELIOS_AGENT"] == "codex"
+
+    copilot = json.loads(_first_fenced_block(docs_dir / "copilot.md", "json"))
+    assert copilot["mcpServers"][SERVER_ID]["command"] == DEFAULT_COMMAND
+    assert copilot["mcpServers"][SERVER_ID]["env"]["HELIOS_AGENT"] == "copilot"
+
+    pancode = yaml.safe_load(_first_fenced_block(docs_dir / "pancode.md", "yaml"))
+    assert pancode["version"] == 1
+    entry = next(s for s in pancode["servers"] if s["id"] == SERVER_ID)
+    assert entry["command"] == DEFAULT_COMMAND
+    assert entry["env"]["HELIOS_AGENT"] == "pancode"
+
+
 # ---------------------------------------------------------------------------
 # Live host CLI integration probes on scratch HOMEs (skip if binary absent)
 # ---------------------------------------------------------------------------

@@ -11,7 +11,10 @@
   `get_scope` tool; `get_behavioral_context` takes `agent` and returns the
   scope; `helios-mcp scope show|set`.
 - Host guides for Claude Code, Codex, Copilot CLI and PanCode, proven by
-  scratch-home integration tests.
+  scratch-home integration tests. In CI, config format checks, shipped
+  plugin/doc-snippet checks, and stdio scope tests run; live host CLI
+  `mcp list` probes are local-only and skip automatically when `claude`,
+  `codex`, `copilot`, or `pancode` are not installed.
 - Dependencies upgraded (click 8.5, pydantic 2.14, ruff 0.17, mypy 2.4).
 
 - The MCP server moved from FastMCP to the `mcp` 2.x SDK. It serves the
