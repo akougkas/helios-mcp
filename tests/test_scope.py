@@ -347,3 +347,60 @@ def test_load_file_rejects_bool_version_and_unknown_agent_keys(tmp_path: Path) -
         load_file(bad_key, "project", "codex")
 
 
+def test_cli_scope_set_rerenders_scoped_file(env: tuple[Path, Path]) -> None:
+    from helios_mcp.scope import scope_key
+
+    helios, project = env
+    runner = CliRunner()
+    key = scope_key("developer", "claude-code", str(project.resolve()))
+    rendered = helios / "rendered" / f"{key}.md"
+
+    r1 = runner.invoke(
+        main,
+        [
+            "--helios-dir", str(helios), "scope", "set",
+            "--project", str(project), "--agent", "claude-code",
+            "--persona", "developer", "--intent", "First scoped intent",
+        ],
+    )
+    assert r1.exit_code == 0, r1.output
+    assert rendered.is_file()
+    assert "First scoped intent" in rendered.read_text(encoding="utf-8")
+
+    r2 = runner.invoke(
+        main,
+        [
+            "--helios-dir", str(helios), "scope", "set",
+            "--project", str(project), "--agent", "claude-code",
+            "--intent", "Updated scoped intent",
+        ],
+    )
+    assert r2.exit_code == 0, r2.output
+    content = rendered.read_text(encoding="utf-8")
+    assert "Updated scoped intent" in content
+    assert "First scoped intent" not in content
+
+
+def test_render_deletes_stale_scoped_file_on_scope_error(env: tuple[Path, Path]) -> None:
+    from helios_mcp.scope import scope_key
+
+    helios, project = env
+    (project / PROJECT_CONFIG).write_text(
+        'version: 1\npersona: developer\nintent: "Valid before break"\n',
+        encoding="utf-8",
+    )
+    svc = _svc(helios, project, "claude-code")
+    key = scope_key("developer", "claude-code", str(project.resolve()))
+    scoped_path = svc.render("developer")
+    assert scoped_path == helios / "rendered" / f"{key}.md"
+    assert scoped_path.is_file()
+    assert "Valid before break" in scoped_path.read_text(encoding="utf-8")
+
+    # Break the project scope file; re-rendering must delete the stale scoped file.
+    (project / PROJECT_CONFIG).write_text("version: 99\n", encoding="utf-8")
+    fallback = svc.render("developer")
+    assert fallback == helios / "rendered" / "developer.md"
+    assert fallback.is_file()
+    assert not scoped_path.exists()
+
+

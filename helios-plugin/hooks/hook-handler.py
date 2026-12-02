@@ -191,16 +191,9 @@ def _ingest_env_and_cwd(cwd: str) -> tuple[dict[str, str], str | None]:
             if cwd_path.is_dir():
                 run_cwd = str(cwd_path)
                 if not (env.get("HELIOS_PROJECT") or "").strip():
-                    project: Path | None = None
-                    try:
-                        from helios_mcp.scope import find_project
+                    from helios_mcp.scope import find_project
 
-                        project = find_project(cwd_path, env)
-                    except ImportError:
-                        for d in (cwd_path, *cwd_path.parents):
-                            if (d / ".helios.yaml").is_file():
-                                project = d
-                                break
+                    project = find_project(cwd_path, env)
                     if project is not None:
                         env["HELIOS_PROJECT"] = str(project)
         except OSError:
