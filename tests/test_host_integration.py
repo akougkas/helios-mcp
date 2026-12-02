@@ -1,9 +1,10 @@
 """Host MCP configuration and scratch-HOME integration tests.
 
-Verifies that helios-mcp can be configured and discovered by each supported
-MCP host (Claude Code, Codex, Copilot CLI, and PanCode) using isolated scratch
-directories under pytest's ``tmp_path`` (which resolves under ``TMPDIR``),
-never touching the operator's real home or config directories.
+Verifies that ``helios`` (packaged as ``helios-mcp``) can be configured and
+discovered by each supported MCP host (Claude Code, Codex, Copilot CLI, and
+PanCode) using isolated scratch directories under pytest's ``tmp_path`` (which
+resolves under ``TMPDIR``), never touching the operator's real home or config
+directories.
 """
 
 from __future__ import annotations
@@ -18,9 +19,20 @@ from pathlib import Path
 import pytest
 import yaml
 
-SERVER_ID = "helios-mcp"
+SERVER_ID = "helios"
 DEFAULT_COMMAND = "uvx"
-DEFAULT_ARGS = ["helios-mcp"]
+DEFAULT_SOURCE = "helios-mcp"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def default_args(source: str | None = None) -> list[str]:
+    """Return the ``uvx`` arguments for launching ``helios-mcp``.
+
+    Resolves ``source`` from the explicit argument, then ``HELIOS_SOURCE`` in
+    the environment, falling back to ``helios-mcp``.
+    """
+    resolved = source or os.environ.get("HELIOS_SOURCE") or DEFAULT_SOURCE
+    return ["--from", resolved, "helios-mcp"]
 
 
 def _base_env(scratch_home: Path) -> dict[str, str]:
@@ -46,12 +58,17 @@ def _base_env(scratch_home: Path) -> dict[str, str]:
     return env
 
 
-def write_claude_config(project_dir: Path, *, env_vars: dict[str, str] | None = None) -> Path:
-    """Write a Claude Code project ``.mcp.json`` declaring ``helios-mcp``."""
+def write_claude_config(
+    project_dir: Path,
+    *,
+    source: str | None = None,
+    env_vars: dict[str, str] | None = None,
+) -> Path:
+    """Write a Claude Code project ``.mcp.json`` declaring ``helios``."""
     entry: dict[str, object] = {
         "type": "stdio",
         "command": DEFAULT_COMMAND,
-        "args": DEFAULT_ARGS,
+        "args": default_args(source),
     }
     if env_vars:
         entry["env"] = env_vars
@@ -61,10 +78,15 @@ def write_claude_config(project_dir: Path, *, env_vars: dict[str, str] | None = 
     return path
 
 
-def write_codex_config(codex_home: Path, *, env_vars: dict[str, str] | None = None) -> Path:
-    """Write a Codex ``config.toml`` declaring ``[mcp_servers.helios-mcp]``."""
+def write_codex_config(
+    codex_home: Path,
+    *,
+    source: str | None = None,
+    env_vars: dict[str, str] | None = None,
+) -> Path:
+    """Write a Codex ``config.toml`` declaring ``[mcp_servers.helios]``."""
     codex_home.mkdir(parents=True, exist_ok=True)
-    args_literal = ", ".join(json.dumps(a) for a in DEFAULT_ARGS)
+    args_literal = ", ".join(json.dumps(a) for a in default_args(source))
     lines = [
         f"[mcp_servers.{SERVER_ID}]",
         f'command = "{DEFAULT_COMMAND}"',
@@ -80,13 +102,18 @@ def write_codex_config(codex_home: Path, *, env_vars: dict[str, str] | None = No
     return path
 
 
-def write_copilot_config(copilot_home: Path, *, env_vars: dict[str, str] | None = None) -> Path:
-    """Write a Copilot CLI ``mcp-config.json`` declaring ``helios-mcp``."""
+def write_copilot_config(
+    copilot_home: Path,
+    *,
+    source: str | None = None,
+    env_vars: dict[str, str] | None = None,
+) -> Path:
+    """Write a Copilot CLI ``mcp-config.json`` declaring ``helios``."""
     copilot_home.mkdir(parents=True, exist_ok=True)
     entry: dict[str, object] = {
         "type": "stdio",
         "command": DEFAULT_COMMAND,
-        "args": DEFAULT_ARGS,
+        "args": default_args(source),
     }
     if env_vars:
         entry["env"] = env_vars
@@ -97,15 +124,18 @@ def write_copilot_config(copilot_home: Path, *, env_vars: dict[str, str] | None 
 
 
 def write_pancode_config(
-    project_dir: Path, *, env_vars: dict[str, str] | None = None
+    project_dir: Path,
+    *,
+    source: str | None = None,
+    env_vars: dict[str, str] | None = None,
 ) -> Path:
-    """Write a PanCode project ``.pancode/mcp.yaml`` declaring ``helios-mcp``."""
+    """Write a PanCode project ``.pancode/mcp.yaml`` declaring ``helios``."""
     pancode_dir = project_dir / ".pancode"
     pancode_dir.mkdir(parents=True, exist_ok=True)
     entry: dict[str, object] = {
         "id": SERVER_ID,
         "command": DEFAULT_COMMAND,
-        "args": DEFAULT_ARGS,
+        "args": default_args(source),
     }
     if env_vars:
         entry["env"] = env_vars
@@ -120,36 +150,40 @@ def write_pancode_config(
 # ---------------------------------------------------------------------------
 
 
-def test_claude_config_format(tmp_path: Path) -> None:
+def test_claude_config_format(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HELIOS_SOURCE", raising=False)
     path = write_claude_config(tmp_path, env_vars={"HELIOS_DIR": "/tmp/helios"})
     data = json.loads(path.read_text(encoding="utf-8"))
     server = data["mcpServers"][SERVER_ID]
     assert server["type"] == "stdio"
     assert server["command"] == DEFAULT_COMMAND
-    assert server["args"] == DEFAULT_ARGS
+    assert server["args"] == ["--from", DEFAULT_SOURCE, "helios-mcp"]
     assert server["env"] == {"HELIOS_DIR": "/tmp/helios"}
 
 
-def test_codex_config_format(tmp_path: Path) -> None:
+def test_codex_config_format(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HELIOS_SOURCE", raising=False)
     path = write_codex_config(tmp_path / "codex_home", env_vars={"HELIOS_DIR": "/tmp/helios"})
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     server = data["mcp_servers"][SERVER_ID]
     assert server["command"] == DEFAULT_COMMAND
-    assert server["args"] == DEFAULT_ARGS
+    assert server["args"] == ["--from", DEFAULT_SOURCE, "helios-mcp"]
     assert server["env"] == {"HELIOS_DIR": "/tmp/helios"}
 
 
-def test_copilot_config_format(tmp_path: Path) -> None:
+def test_copilot_config_format(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HELIOS_SOURCE", raising=False)
     path = write_copilot_config(tmp_path / "copilot_home", env_vars={"HELIOS_DIR": "/tmp/helios"})
     data = json.loads(path.read_text(encoding="utf-8"))
     server = data["mcpServers"][SERVER_ID]
     assert server["type"] == "stdio"
     assert server["command"] == DEFAULT_COMMAND
-    assert server["args"] == DEFAULT_ARGS
+    assert server["args"] == ["--from", DEFAULT_SOURCE, "helios-mcp"]
     assert server["env"] == {"HELIOS_DIR": "/tmp/helios"}
 
 
-def test_pancode_config_format(tmp_path: Path) -> None:
+def test_pancode_config_format(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HELIOS_SOURCE", raising=False)
     path = write_pancode_config(tmp_path, env_vars={"HELIOS_DIR": "/tmp/helios"})
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert data["version"] == 1
@@ -157,8 +191,18 @@ def test_pancode_config_format(tmp_path: Path) -> None:
     server = data["servers"][0]
     assert server["id"] == SERVER_ID
     assert server["command"] == DEFAULT_COMMAND
-    assert server["args"] == DEFAULT_ARGS
+    assert server["args"] == ["--from", DEFAULT_SOURCE, "helios-mcp"]
     assert server["env"] == {"HELIOS_DIR": "/tmp/helios"}
+
+
+def test_helios_source_env_overrides_package_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    local_source = str(REPO_ROOT)
+    monkeypatch.setenv("HELIOS_SOURCE", local_source)
+    path = write_pancode_config(tmp_path)
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert data["servers"][0]["args"] == ["--from", local_source, "helios-mcp"]
 
 
 # ---------------------------------------------------------------------------
@@ -167,7 +211,7 @@ def test_pancode_config_format(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(shutil.which("claude") is None, reason="claude binary not installed")
-def test_claude_lists_helios_mcp(tmp_path: Path) -> None:
+def test_claude_lists_helios(tmp_path: Path) -> None:
     home = tmp_path / "home"
     claude_dir = tmp_path / "claude_config"
     project = tmp_path / "project"
@@ -194,11 +238,12 @@ def test_claude_lists_helios_mcp(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(shutil.which("codex") is None, reason="codex binary not installed")
-def test_codex_lists_helios_mcp(tmp_path: Path) -> None:
+def test_codex_lists_helios(tmp_path: Path) -> None:
     home = tmp_path / "home"
     codex_home = tmp_path / "codex_home"
     home.mkdir()
 
+    expected_args = default_args()
     write_codex_config(codex_home)
     env = _base_env(home)
     env["CODEX_HOME"] = str(codex_home)
@@ -220,11 +265,11 @@ def test_codex_lists_helios_mcp(tmp_path: Path) -> None:
     assert entry["enabled"] is True
     assert entry["transport"]["type"] == "stdio"
     assert entry["transport"]["command"] == DEFAULT_COMMAND
-    assert entry["transport"]["args"] == DEFAULT_ARGS
+    assert entry["transport"]["args"] == expected_args
 
 
 @pytest.mark.skipif(shutil.which("copilot") is None, reason="copilot binary not installed")
-def test_copilot_lists_helios_mcp(tmp_path: Path) -> None:
+def test_copilot_lists_helios(tmp_path: Path) -> None:
     home = tmp_path / "home"
     copilot_home = tmp_path / "copilot_home"
     project = tmp_path / "project"
@@ -250,7 +295,7 @@ def test_copilot_lists_helios_mcp(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(shutil.which("pancode") is None, reason="pancode binary not installed")
-def test_pancode_lists_helios_mcp(tmp_path: Path) -> None:
+def test_pancode_lists_helios(tmp_path: Path) -> None:
     home = tmp_path / "home"
     pancode_home = tmp_path / "pancode_home"
     project = tmp_path / "project"
@@ -258,6 +303,7 @@ def test_pancode_lists_helios_mcp(tmp_path: Path) -> None:
     pancode_home.mkdir()
     project.mkdir()
 
+    expected_args = default_args()
     write_pancode_config(project)
     env = _base_env(home)
     env["PANCODE_HOME"] = str(pancode_home)
@@ -278,4 +324,4 @@ def test_pancode_lists_helios_mcp(tmp_path: Path) -> None:
     assert SERVER_ID in ids, payload
     entry = next(s for s in payload["servers"] if s["id"] == SERVER_ID)
     assert entry["command"] == DEFAULT_COMMAND
-    assert entry["args"] == DEFAULT_ARGS
+    assert entry["args"] == expected_args
