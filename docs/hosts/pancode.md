@@ -33,11 +33,15 @@ Setting `HELIOS_AGENT: pancode` selects the `pancode` agent overlay in `$HELIOS_
 pancode mcp list --json
 ```
 
-The JSON output lists `helios` in `servers` with `diagnostics: []` and `HELIOS_AGENT` present in `env` (PanCode redacts `env` values in `list --json`). Project-scope servers require operator trust before launch:
+The JSON output lists `helios` in `servers` with `diagnostics: []` and `HELIOS_AGENT` present in `env` (PanCode redacts `env` values in `list --json`). Project-scope servers require operator trust before launch; pass `--network` so `uvx` can fetch `helios-mcp` from PyPI on first launch:
 
 ```bash
-pancode mcp trust helios
+pancode mcp trust helios --network
 ```
+
+## Sandboxed workers and `~/.helios`
+
+When PanCode runs a server or worker inside its OS sandbox, `~/.helios` is outside the writable workspace root. To let Helios write observations and rendered profiles under the sandbox, set `HELIOS_DIR` to a writable scratch path (or add `~/.helios` to `safety.scratchRoots` in PanCode's user `settings.yaml`).
 
 ## Isolated testing
 
