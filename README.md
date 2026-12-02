@@ -262,4 +262,4 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, running tests
 
 ## License
 
-Copyright 2025-2026 Anthony Kougkas (akougkas). Licensed under the Apache License, Version 2.0. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+Copyright 2025-2026 akougkas. Licensed under the Apache License, Version 2.0. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
