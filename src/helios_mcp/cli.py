@@ -252,7 +252,13 @@ def scope_set_command(agent: str | None, project: Path | None, user: bool,
                       persona: str | None, intent: str | None,
                       helios_dir: Path | None) -> None:
     """Set the persona and/or intent for a project or the user, per agent."""
-    from .scope import PROJECT_CONFIG, USER_CONFIG, ScopeError, write_entry
+    from .scope import (
+        PROJECT_CONFIG,
+        USER_CONFIG,
+        ScopeError,
+        find_project,
+        write_entry,
+    )
 
     if persona is None and intent is None:
         raise click.UsageError("give --persona and/or --intent")
@@ -260,8 +266,10 @@ def scope_set_command(agent: str | None, project: Path | None, user: bool,
         raise click.UsageError("--user and --project are exclusive")
     ctx = click.get_current_context()
     root = Path(helios_dir or ctx.find_root().obj["helios_dir"])
+    # Without --project, write where the server reads: HELIOS_PROJECT or the
+    # nearest .helios.yaml above the working directory, else the working directory.
     path = (root / USER_CONFIG if user
-            else (project or Path.cwd()) / PROJECT_CONFIG)
+            else (project or find_project() or Path.cwd()) / PROJECT_CONFIG)
     try:
         write_entry(path, agent, persona=persona, intent=intent)
     except (ScopeError, SecurityError) as e:

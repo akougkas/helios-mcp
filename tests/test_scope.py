@@ -267,3 +267,19 @@ def test_non_finite_or_negative_weights_rejected(bad: float) -> None:
 
     with pytest.raises(ScopeError):
         _distributions({"narration": {"silent_action": bad}}, "t")
+
+
+def test_cli_set_without_project_targets_nearest_project(
+        env: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    helios, _ = env
+    proj = helios.parent / "nearproj"
+    sub = proj / "a" / "b"
+    sub.mkdir(parents=True)
+    (proj / ".helios.yaml").write_text("version: 1\n")
+    monkeypatch.delenv("HELIOS_PROJECT", raising=False)
+    monkeypatch.chdir(sub)
+    r = CliRunner().invoke(main, ["--helios-dir", str(helios), "scope", "set",
+                                  "--intent", "near"])
+    assert r.exit_code == 0, r.output
+    assert "near" in (proj / ".helios.yaml").read_text()
+    assert not (sub / ".helios.yaml").exists()
